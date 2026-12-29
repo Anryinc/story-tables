@@ -6,7 +6,12 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "tsx scripts/full-test.ts && tsx scripts/capabilities-test.ts",
+    "test:full": "tsx scripts/full-test.ts",
+    "test:capabilities": "tsx scripts/capabilities-test.ts",
+    "validate": "tsx scripts/validate-scenario.ts",
+    "validate:all": "tsx scripts/validate-scenario.ts --fixture"
   },
   "dependencies": {
     "mqtt": "^5.16.1",
@@ -21,6 +26,7 @@
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "@vitejs/plugin-react": "^4.3.4",
+    "tsx": "^4.23.16",
     "typescript": "^5.7.0",
     "vite": "^6.0.0"
   }

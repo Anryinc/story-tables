@@ -279,6 +279,111 @@ docs/TZ-STUDIO.md     целевая модель мастерской (S0–S5)
 
 Ветки-ноды, кубики и хотспоты вкладки «Сцена» по-прежнему не играют.
 
+На хабе у встроенных сценариев есть **«Обновить из кода»**: сравнивает `manifest.version` с localStorage и перезаписывает студийную копию, сохраняя постановку пинов.
+
+---
+
+## Расширенный формат сценария (данные → движок)
+
+Все новые поля **опциональны**. Cadmon / Cherwood / Третий звонок работают без них. Концовки Cadmon остаются зашитыми в код **только** для `projectId === "cadmon"` и только если у документа нет `endings[]`.
+
+### Ворота (`ConditionGate`)
+
+Можно вешать на выходы, осмотры, реплики, пины, NPC, присутствия, события, концовки, выводы:
+
+| Поле | Смысл |
+|------|--------|
+| `requiresFlag` / `requiresAnyFlags` / `requiresAllFlags` | флаги |
+| `hideIfFlag` / `hideIfFlags` | скрыть, если флаг(и) стоят |
+| `requiresCounters` | `{ id, gte?, lte?, eq? }[]` |
+| `requiresItemId` / `requiresCharacterId` / `requiresPathwayId` | предмет, роль, путь |
+| `requiresSequenceMin` / `Max` | ранг последовательности |
+| `requiresState` / `minRound` / `maxRound` / `atRound` | состояние / раунд |
+| `allPlayersIn` / `anyPlayerIn` / `aliveAtMost` / `aliveAtLeast` | партия |
+
+### Эффекты (`ContentEffects`)
+
+Общий набор для реплик, шкалы, world events, присутствий, предательства, выводов доски:
+
+`setFlags`, `clearFlags`, `addCounters`, `setCounters`, `grantClue`, `grantItem`, `takeItemId`, `grantState`, `clearStateId`, `unlockLocationId`, `lockLocationId`, `lockExit` / `unlockExit`, `moveNpcTo`, `setNpcVisible` / `Dead` / `Missing` / `Attitude` / `State`, `movePlayerTo`, `revealToOthers`.
+
+Состояния игрока: `mark` \| `blessing` \| `curse` \| `restraint` \| `wounded` \| `unconscious` \| `dead` \| `insane`. Мёртвый / без сознания не сдаёт ход; хост может **Пропустить** отвалившийся телефон.
+
+### Концовки `endings[]`
+
+```ts
+{ id, title, body, priority?, when: EndingWhen, perPlayer?, stopGame?, moveAllTo?, setFlags?, clearFlags? }
+```
+
+`when` — ворота плюс: `presentedDeductions`, `presentedDeductionBySelf`, `revealedClueIds`, `withheldClueIds`, `heldItemId`, `npcAttitude`, `endingId`. Проверка после любого изменения состояния, не только в конце раунда. Личный итог — `perPlayer` и/или `character.secretObjective`.
+
+### События по условию
+
+- Маркер шкалы с `whenReady: true` (и без жёсткого `atRound`) или массив `worldEvents[]`.
+- Срабатывает один раз (`once`), с `scope` и теми же эффектами.
+
+### NPC
+
+`npcKey`, `defaultAttitude`, `attitudes[key].{ intro, portraitUrl, talkOptions }` — один узел, движок двигает runtime-положение. Реплики могут предавать через `ContentEffects`.
+
+### Присутствие / сущность
+
+`trigger: "choice"`, `encounterChoices[]` — игрок выбирает (бежать / торговаться / предмет). UI «Встреча» на телефоне.
+
+### Предметы
+
+`grantItem.useOn[]`, `consumable`, `inspectText`; отдача в той же комнате; использование — свободное действие.
+
+### Постановка сцены
+
+У `sceneObjects`: `framing: { scale, anchor, crop, zIndex, flipX }`, `variants[]`, ворота восприятия (`requiresCharacterId` и т.д.). В мастерской → инспектор NPC → «Постановка».
+
+### Доска улик (совместный вывод)
+
+`deductions[]`:
+
+```ts
+{
+  id, title, result,
+  requiresClueIds?, requiresAnyClueIds?, requiresClueCount?,
+  locationId?, truth?, // truth только для автора/валидатора/концовок — в UI не показывается
+  /* + ConditionGate + ContentEffects */
+}
+```
+
+На телефоне вкладка **Доска**: открыть/войти, выложить свои улики (остальные остаются тайной), предложить вывод, журнал. Выложенная улика навсегда попадает в список участников. Ложные выводы — полноценные (с эффектами). Хост видит общую доску локации без чужих карманов.
+
+### Карта и улики
+
+Локация: `district`, `mapX`, `mapY`. Улика: `tags[]`. Вкладки **Карта** и **Улики** на телефоне; лимит памяти 200, журнала 100.
+
+### Большой сценарий в нескольких файлах
+
+```text
+src/projects/<id>/
+  index.ts          // склеивает ScenarioDocument + manifest
+  map/<district>.ts // локации, выходы, пины района
+  npcs/<npc>.ts
+  clues.ts
+  events.ts         // timeline + worldEvents
+  endings.ts
+  deductions.ts
+  characters.ts
+public/<id>/bg|npc|items|…
+```
+
+Регистрация: одна строка в `src/projects/bundled.ts`. Пример контракта возможностей (не в хабе): `src/projects/_fixtures/engine-capabilities.ts`.
+
+### Скрипты
+
+```bash
+npm run validate          # bundled
+npm run validate:all      # + fixture
+npm run test:full         # Третий звонок + LoTM
+npm run test:capabilities # fixture всех новых механик
+npm test                  # оба
+```
+
 ---
 
 ## Статус относительно ТЗ
