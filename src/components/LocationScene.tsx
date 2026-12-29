@@ -1,3 +1,4 @@
+import { useState } from "react";
 import type { SceneFraming } from "@/lib/scenario/effects";
 import type { SceneHotspot } from "@/lib/turn-types";
 
@@ -25,7 +26,7 @@ function objectFit(framing?: SceneFraming): "contain" | "cover" {
 }
 
 function framedBox(pin: SceneHotspot): { left: number; top: number; w: number; h: number } {
-  const scale = framingScale(pin.framing);
+  const scale = pin.framing?.scale ?? 1;
   const w = pin.w * scale;
   const h = pin.h * scale;
   // Keep the same anchor point (bottom-center of original box by default)
@@ -38,12 +39,114 @@ function framedBox(pin: SceneHotspot): { left: number; top: number; w: number; h
   return { left, top, w, h };
 }
 
-function framingScale(framing?: SceneFraming): number {
-  const base = framing?.scale ?? 1;
-  if (framing?.crop === "closeup") return base * 1.15;
-  if (framing?.crop === "bust") return base * 1.05;
-  if (framing?.crop === "half") return base * 0.85;
-  return base;
+/** Standing full-length drawings. Waist portraits stay on the base file. */
+function isFullLength(url?: string): boolean {
+  if (!url) return false;
+  return (
+    url.includes("_full.") ||
+    url.includes("/entity/") ||
+    /\/npc_(holt|maid|nighthawk|orderly_waiter)\.png(?:$|\?)/.test(url)
+  );
+}
+
+/**
+ * Share of the source image kept from the top, so the head stays in frame.
+ * Waist portraits already end near the hips: half shows the authored portrait.
+ */
+function visibleFraction(crop: SceneFraming["crop"] | undefined, url?: string): number {
+  if (!crop || crop === "full") return 1;
+  const full = isFullLength(url);
+  if (crop === "half") return full ? 0.52 : 1;
+  if (crop === "bust") return full ? 0.4 : 0.56;
+  return full ? 0.32 : 0.44;
+}
+
+/** Tight crops are drawn larger so a close-up or bust reads nearer than a half figure. */
+function cropZoom(crop: SceneFraming["crop"] | undefined): number {
+  if (crop === "closeup") return 1.85;
+  if (crop === "bust") return 1.32;
+  if (crop === "half") return 1.06;
+  return 1;
+}
+
+const figureShadow =
+  "drop-shadow(0 10px 8px rgba(0,0,0,0.55)) drop-shadow(0 2px 2px rgba(0,0,0,0.4))";
+
+function CroppedFigure({
+  pin,
+  box,
+  visible,
+  onClick,
+}: {
+  pin: SceneHotspot;
+  box: { left: number; top: number; w: number; h: number };
+  visible: number;
+  onClick: () => void;
+}) {
+  const [aspect, setAspect] = useState(0.75);
+  const zoom = cropZoom(pin.framing?.crop);
+  const clipW = box.w * zoom;
+  const centerX = box.left + box.w / 2;
+  const anchor = pin.framing?.anchor ?? "bottom";
+  const pinBottom = box.top + box.h;
+  const pinCenterY = box.top + box.h / 2;
+  // Clip width is a % of scene width. Height follows the kept slice of the image.
+  const clipAspect = aspect / visible;
+
+  const place =
+    anchor === "center"
+      ? {
+          left: `${centerX}%`,
+          top: `${pinCenterY}%`,
+          transform: "translate(-50%, -50%)",
+        }
+      : anchor === "top"
+        ? { left: `${centerX}%`, top: `${box.top}%`, transform: "translateX(-50%)" }
+        : {
+            left: `${centerX}%`,
+            bottom: `${Math.max(0, 100 - pinBottom)}%`,
+            transform: "translateX(-50%)",
+          };
+
+  return (
+    <button
+      type="button"
+      aria-label={pin.label}
+      onClick={onClick}
+      style={{
+        position: "absolute",
+        width: `${clipW}%`,
+        aspectRatio: `${clipAspect}`,
+        height: "auto",
+        padding: 0,
+        border: "none",
+        background: "transparent",
+        cursor: "pointer",
+        overflow: "hidden",
+        zIndex: pin.framing?.zIndex ?? 1,
+        ...place,
+      }}
+    >
+      <img
+        src={pin.image}
+        alt=""
+        onLoad={(e) => {
+          const img = e.currentTarget;
+          if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+            setAspect(img.naturalWidth / img.naturalHeight);
+          }
+        }}
+        style={{
+          width: "100%",
+          height: "auto",
+          display: "block",
+          pointerEvents: "none",
+          transform: pin.framing?.flipX ? "scaleX(-1)" : undefined,
+          filter: figureShadow,
+        }}
+      />
+    </button>
+  );
 }
 
 export function LocationScene({
@@ -93,7 +196,7 @@ export function LocationScene({
             background: "linear-gradient(to bottom, rgba(8,7,6,0.86), rgba(8,7,6,0))",
             color: "var(--paper)",
             fontFamily: '"Cormorant Garamond", Georgia, serif',
-            fontSize: 28,
+            fontSize: "clamp(16px, 2.6vw, 28px)",
             lineHeight: 1.1,
             pointerEvents: "none",
             zIndex: 20,
@@ -105,15 +208,30 @@ export function LocationScene({
       {pins.map((pin, index) => {
         if (pin.kind === "npc" || pin.image) {
           const box = framedBox(pin);
+          const crop = pin.framing?.crop;
+          const visible = pin.framing ? visibleFraction(crop, pin.image) : 1;
+          const cropped = Boolean(pin.framing) && visible < 0.999;
+          const activate = () => {
+            if (pin.kind === "npc") onTalk(pin);
+            else if (pin.inspectId) onInspect(pin.inspectId);
+          };
+          if (pin.image && cropped) {
+            return (
+              <CroppedFigure
+                key={pin.id}
+                pin={pin}
+                box={box}
+                visible={visible}
+                onClick={activate}
+              />
+            );
+          }
           return (
             <button
               key={pin.id}
               type="button"
               aria-label={pin.label}
-              onClick={() => {
-                if (pin.kind === "npc") onTalk(pin);
-                else if (pin.inspectId) onInspect(pin.inspectId);
-              }}
+              onClick={activate}
               style={{
                 position: "absolute",
                 left: `${box.left}%`,
@@ -134,13 +252,12 @@ export function LocationScene({
                   style={{
                     width: "100%",
                     height: "100%",
-                    objectFit: objectFit(pin.framing),
+                    objectFit: pin.framing ? "contain" : objectFit(pin.framing),
                     objectPosition: objectPosition(pin.framing),
                     display: "block",
                     pointerEvents: "none",
                     transform: pin.framing?.flipX ? "scaleX(-1)" : undefined,
-                    filter:
-                      "drop-shadow(0 10px 8px rgba(0,0,0,0.55)) drop-shadow(0 2px 2px rgba(0,0,0,0.4))",
+                    filter: figureShadow,
                   }}
                 />
               ) : null}

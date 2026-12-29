@@ -31,5 +31,6 @@ Only these engine edits were required. Cadmon, Cherwood and Third Bell data were
 - The bible gives no spoken reply for publishing the uncensored story. That one reply was written in Mary’s voice so the third press choice can be played.
 - A talk option can require only one character. Crane’s glove question is open to the party; the bible named Arthur or Nora.
 - Inspect nodes can grant a clue to anyone who looks. Clues the bible sources from an NPC conversation are also granted by that conversation. A free inspect of the same clue is a second way to obtain it, so a deduction is not blocked if the conversation is missed.
-- Anonymous crowd figures on the map use a placeholder portrait and the framing from `04-map.md`. They are not extra NPCs.
-- Art files are placeholders at the paths named in `09-art-list.md`. `public/clear-air/ART_MANIFEST.md` lists them.
+- Anonymous crowd figures have no portrait of their own. They stay inspect hotspots. A borrowed NPC portrait is not used.
+- Final art lives under `public/clear-air/`. `ART_MANIFEST.md` lists the files. Scene figures use the framing-map file for each crop: `_full.png` when the crop is full and that file exists, and `npc_holt_half.png` for Holt’s closer scenes.
+- `LocationScene` crops a framed figure by `framing.crop`. Close-up keeps the head and shoulders and draws them larger, bust cuts at mid-chest, half cuts at the waist, and full shows the whole figure. The cut sits on the bottom edge of the placement so the figure reads as standing behind furniture. Pins with no framing keep the previous contain/cover rendering.

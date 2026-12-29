@@ -14,8 +14,8 @@ export const east: Part = {
         mapX: 12,
         mapY: 18,
         sceneObjects: [
-      pinNpc("pin_east_flophouse_npc_crane_0", "npc_crane", "Доктор Элеонора Крейн", 36, 58, {"crop": "half", "scale": 1.0, "anchor": "bottom", "zIndex": 2, "flipX": false}, { minRound: 1, maxRound: 6 }),
-      pinNpc("pin_east_flophouse_npc_shaw_1", "npc_shaw", "Питер Шоу (вернувшийся рабочий с амнезией)", 70, 64, {"crop": "bust", "scale": 1.15, "anchor": "bottom", "zIndex": 3, "flipX": true}, { minRound: 1, maxRound: 6 }),
+      pinNpc("pin_east_flophouse_npc_crane_0", "npc_crane", "Доктор Элеонора Крейн", 36, 58, {"crop": "half", "scale": 1.0, "anchor": "bottom", "zIndex": 2, "flipX": false}, { minRound: 1, maxRound: 6, url: "/clear-air/npc/npc_crane.png" }),
+      pinNpc("pin_east_flophouse_npc_shaw_1", "npc_shaw", "Питер Шоу (вернувшийся рабочий с амнезией)", 70, 64, {"crop": "bust", "scale": 1.15, "anchor": "bottom", "zIndex": 3, "flipX": true}, { minRound: 1, maxRound: 6, url: "/clear-air/npc/npc_shaw.png" }),
       pinInspect("pin_clue_main_copper_shavings", "ins_clue_main_copper_shavings", "Медная стружка из кулака Питера Шоу", 18, 72),
       pinInspect("pin_clue_main_lullaby_anchor", "ins_clue_main_lullaby_anchor", "Нотация четырёхнотной колыбельной", 48, 72),
       pinInspect("pin_clue_main_medical_notes", "ins_clue_main_medical_notes", "Выписка доктора Крейн (бланк лечебницы Св. Иуды)", 78, 72),
@@ -41,8 +41,8 @@ export const east: Part = {
         mapX: 34,
         mapY: 18,
         sceneObjects: [
-      pinNpc("pin_east_shaw_home_npc_alice_0", "npc_alice", "Элис Шоу (жена Питера Шоу)", 62, 60, {"crop": "bust", "scale": 1.18, "anchor": "bottom", "zIndex": 3, "flipX": true}, {}),
-      pinNpc("pin_east_shaw_home_npc_shaw_1", "npc_shaw", "Питер Шоу (вернувшийся рабочий с амнезией)", 28, 62, {"crop": "half", "scale": 0.9, "anchor": "bottom", "zIndex": 2, "flipX": false}, { minRound: 7 }),
+      pinNpc("pin_east_shaw_home_npc_alice_0", "npc_alice", "Элис Шоу (жена Питера Шоу)", 62, 60, {"crop": "bust", "scale": 1.18, "anchor": "bottom", "zIndex": 3, "flipX": true}, { url: "/clear-air/npc/npc_alice.png" }),
+      pinNpc("pin_east_shaw_home_npc_shaw_1", "npc_shaw", "Питер Шоу (вернувшийся рабочий с амнезией)", 28, 62, {"crop": "half", "scale": 0.9, "anchor": "bottom", "zIndex": 2, "flipX": false}, { minRound: 7, url: "/clear-air/npc/npc_shaw.png" }),
       pinInspect("pin_clue_main_shaw_jacket", "ins_clue_main_shaw_jacket", "Обрывок схемы в подкладке куртки Питера Шоу", 18, 72),
       pinInspect("pin_clue_side4_child_drawings", "ins_clue_side4_child_drawings", "Угольные рисунки детей-подсобников", 48, 72),
         ],
@@ -60,9 +60,9 @@ export const east: Part = {
         mapX: 56,
         mapY: 18,
         sceneObjects: [
-      pinNpc("pin_east_union_hall_npc_moore_0", "npc_moore", "Дэниэл Мур", 50, 56, {"crop": "half", "scale": 1.0, "anchor": "bottom", "zIndex": 2, "flipX": false}, { minRound: 1, maxRound: 10 }),
-      pinNpc("pin_east_union_hall_npc_moore_1", "npc_moore", "Дэниэл Мур", 78, 54, {"crop": "full", "scale": 0.72, "anchor": "bottom", "zIndex": 1, "flipX": false}, { minRound: 1, maxRound: 10 }),
-      pinNpc("pin_east_union_hall_npc_toby_2", "npc_toby", "Тоби (12-летний старший из сирот лечебницы)", 25, 64, {"crop": "half", "scale": 0.85, "anchor": "bottom", "zIndex": 2, "flipX": false}, {}),
+      pinNpc("pin_east_union_hall_npc_moore_0", "npc_moore", "Дэниэл Мур", 50, 56, {"crop": "half", "scale": 1.0, "anchor": "bottom", "zIndex": 2, "flipX": false}, { minRound: 1, maxRound: 10, hideIfFlag: "false_union_accused", url: "/clear-air/npc/npc_moore.png" }),
+      pinNpc("pin_east_union_hall_npc_moore_1", "npc_moore", "Дэниэл Мур", 78, 54, {"crop": "full", "scale": 0.72, "anchor": "bottom", "zIndex": 1, "flipX": false}, { minRound: 1, maxRound: 10, requiresFlag: "false_union_accused", url: "/clear-air/npc/npc_moore_full.png" }),
+      pinNpc("pin_east_union_hall_npc_toby_2", "npc_toby", "Тоби (12-летний старший из сирот лечебницы)", 25, 64, {"crop": "half", "scale": 0.85, "anchor": "bottom", "zIndex": 2, "flipX": false}, { requiresFlag: "side4_orphans_cured", url: "/clear-air/npc/npc_toby.png" }),
       pinInspect("pin_clue_main_union_tools", "ins_clue_main_union_tools", "Ящик с жетонами и инструментом за сценой Фонда", 18, 72),
       pinInspect("pin_east_union_hall_char_edith", "ins_east_union_hall_char_edith", "Заметить", 80, 40, { requiresCharacterId: "char_edith" }),
         ],
@@ -80,7 +80,7 @@ export const east: Part = {
         mapX: 78,
         mapY: 18,
         sceneObjects: [
-      pinNpc("pin_east_market_npc_nighthawk_0", "npc_nighthawk", "Капитан Дункан Вейл (Ночной ястреб)", 18, 54, {"crop": "full", "scale": 0.65, "anchor": "bottom", "zIndex": 1, "flipX": false}, { minRound: 4 }),
+      pinNpc("pin_east_market_npc_nighthawk_0", "npc_nighthawk", "Капитан Дункан Вейл (Ночной ястреб)", 18, 54, {"crop": "full", "scale": 0.65, "anchor": "bottom", "zIndex": 1, "flipX": false}, { minRound: 4, url: "/clear-air/npc/npc_nighthawk.png" }),
       pinInspect("pin_item_raw_meat_salt", "item_item_raw_meat_salt", "Мясо и соль", 48, 62),
         ],
       },
@@ -97,7 +97,8 @@ export const east: Part = {
         mapX: 12,
         mapY: 46,
         sceneObjects: [
-      pinNpc("pin_east_newspaper_npc_dalton_0", "npc_dalton", "Мэри Далтон (журналистка «Бэклундского вестника»)", 66, 58, {"crop": "bust", "scale": 1.15, "anchor": "bottom", "zIndex": 3, "flipX": true}, { minRound: 1, maxRound: 8 }),
+      pinNpc("pin_east_newspaper_npc_dalton_0", "npc_dalton", "Мэри Далтон (журналистка «Бэклундского вестника»)", 66, 58, {"crop": "bust", "scale": 1.15, "anchor": "bottom", "zIndex": 3, "flipX": true}, { hideIfFlag: "mary_missing", url: "/clear-air/npc/npc_dalton.png" }),
+      pinNpc("pin_east_newspaper_npc_dalton_back", "npc_dalton", "Мэри Далтон (журналистка «Бэклундского вестника»)", 66, 58, {"crop": "bust", "scale": 1.15, "anchor": "bottom", "zIndex": 3, "flipX": true}, { requiresFlag: "side3_mary_saved", url: "/clear-air/npc/npc_dalton.png" }),
       pinInspect("pin_clue_side3_mary_draft", "ins_clue_side3_mary_draft", "Гранки статьи Мэри Далтон «Куда уходят смены Мерроу?»", 18, 72),
       pinInspect("pin_clue_side3_guard_brother", "ins_clue_side3_guard_brother", "Показания брата Мэри о доставке Вайса", 48, 72),
       pinInspect("pin_clue_side3_abduction_trail", "ins_clue_side3_abduction_trail", "Порванный блокнот Мэри и пятно карболки", 78, 72),
@@ -117,7 +118,7 @@ export const east: Part = {
         mapX: 34,
         mapY: 46,
         sceneObjects: [
-      pinNpc("pin_east_printshop_npc_orderly_0", "npc_orderly", "Ганс Мюллер (санитар закрытой палаты)", 32, 56, {"crop": "half", "scale": 0.92, "anchor": "bottom", "zIndex": 2, "flipX": false}, {}),
+      pinNpc("pin_east_printshop_npc_orderly_0", "npc_orderly", "Ганс Мюллер (санитар закрытой палаты)", 32, 56, {"crop": "half", "scale": 0.92, "anchor": "bottom", "zIndex": 2, "flipX": false}, { url: "/clear-air/npc/npc_orderly.png" }),
       pinInspect("pin_clue_false1_same_press", "ins_clue_false1_same_press", "Сверка битой литеры «А» на прессе братьев Кинг", 18, 72),
       pinInspect("pin_clue_false1_muller_order", "ins_clue_false1_muller_order", "Квитанция на печать листовок в типографии Кингов", 48, 72),
       pinInspect("pin_east_printshop_char_edith", "ins_east_printshop_char_edith", "Заметить", 80, 40, { requiresCharacterId: "char_edith" }),

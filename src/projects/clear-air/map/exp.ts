@@ -14,7 +14,7 @@ export const exp: Part = {
         mapX: 12,
         mapY: 18,
         sceneObjects: [
-      pinEntity("pin_exp_main_pavilion_figure_0", "ins_exp_main_pavilion_figure", "Люди", "/clear-air/npc/npc_moore.png", 46, 60, {"crop": "full", "scale": 0.62, "anchor": "bottom", "zIndex": 1, "flipX": false}, {}),
+      pinInspect("pin_exp_main_pavilion_figure_0", "ins_exp_main_pavilion_figure", "Гости павильона", 46, 60),
         ],
       },
       40,
@@ -30,7 +30,7 @@ export const exp: Part = {
         mapX: 34,
         mapY: 18,
         sceneObjects: [
-      pinNpc("pin_exp_gallery_npc_delacroix_0", "npc_delacroix", "Анри Делакруа (интисский посредник)", 68, 58, {"crop": "half", "scale": 0.92, "anchor": "bottom", "zIndex": 2, "flipX": true}, { minRound: 13, maxRound: 18 }),
+      pinNpc("pin_exp_gallery_npc_delacroix_0", "npc_delacroix", "Анри Делакруа (интисский посредник)", 68, 58, {"crop": "half", "scale": 0.92, "anchor": "bottom", "zIndex": 2, "flipX": true}, { minRound: 13, maxRound: 18, url: "/clear-air/npc/npc_delacroix.png" }),
         ],
       },
       70,
@@ -46,8 +46,8 @@ export const exp: Part = {
         mapX: 56,
         mapY: 18,
         sceneObjects: [
-      pinNpc("pin_exp_vent_tower_npc_weiss_0", "npc_weiss", "Теодор Вайс", 44, 58, {"crop": "half", "scale": 0.95, "anchor": "bottom", "zIndex": 2, "flipX": false}, {}),
-      pinNpc("pin_exp_vent_tower_npc_holt_1", "npc_holt", "Инспектор Ребекка Холт", 64, 56, {"crop": "half", "scale": 0.9, "anchor": "bottom", "zIndex": 2, "flipX": true}, {}),
+      pinNpc("pin_exp_vent_tower_npc_weiss_0", "npc_weiss", "Теодор Вайс", 44, 58, {"crop": "half", "scale": 0.95, "anchor": "bottom", "zIndex": 2, "flipX": false}, { requiresFlag: "ev_weiss_awakening", url: "/clear-air/npc/npc_weiss_restored.png" }),
+      pinNpc("pin_exp_vent_tower_npc_holt_1", "npc_holt", "Инспектор Ребекка Холт", 64, 56, {"crop": "half", "scale": 0.9, "anchor": "bottom", "zIndex": 2, "flipX": true}, { url: "/clear-air/npc/npc_holt_half.png" }),
         ],
       },
       100,
@@ -63,7 +63,7 @@ export const exp: Part = {
         mapX: 78,
         mapY: 18,
         sceneObjects: [
-      pinNpc("pin_exp_office_npc_greave_0", "npc_greave", "Альфред Грив", 32, 58, {"crop": "half", "scale": 1.0, "anchor": "bottom", "zIndex": 2, "flipX": false}, { minRound: 11, maxRound: 20 }),
+      pinNpc("pin_exp_office_npc_greave_0", "npc_greave", "Альфред Грив", 32, 58, {"crop": "half", "scale": 1.0, "anchor": "bottom", "zIndex": 2, "flipX": false}, { minRound: 11, maxRound: 20, url: "/clear-air/npc/npc_greave.png" }),
       pinInspect("pin_clue_side1_mi9_watch", "ins_clue_side1_mi9_watch", "Условные знаки наблюдения MI9", 18, 72),
       pinInspect("pin_clue_side3_banquet_list", "ins_clue_side3_banquet_list", "Список гостей торжественного запуска в Червуде", 48, 72),
       pinInspect("pin_item_tower_key", "item_item_tower_key", "Ящик распорядителя", 55, 60),
@@ -83,9 +83,9 @@ export const exp: Part = {
         mapX: 12,
         mapY: 46,
         sceneObjects: [
-      pinNpc("pin_exp_banquet_npc_merrow_0", "npc_merrow", "Сэр Осберт Мерроу", 50, 56, {"crop": "half", "scale": 0.98, "anchor": "bottom", "zIndex": 2, "flipX": false}, { minRound: 14, maxRound: 19 }),
-      pinNpc("pin_exp_banquet_npc_crane_1", "npc_crane", "Доктор Элеонора Крейн", 24, 58, {"crop": "half", "scale": 0.9, "anchor": "bottom", "zIndex": 2, "flipX": false}, { minRound: 14, maxRound: 15 }),
-      pinNpc("pin_exp_banquet_npc_orderly_2", "npc_orderly", "Ганс Мюллер (санитар закрытой палаты)", 78, 56, {"crop": "full", "scale": 0.74, "anchor": "bottom", "zIndex": 1, "flipX": true}, {}),
+      pinNpc("pin_exp_banquet_npc_merrow_0", "npc_merrow", "Сэр Осберт Мерроу", 50, 56, {"crop": "half", "scale": 0.98, "anchor": "bottom", "zIndex": 2, "flipX": false}, { minRound: 14, maxRound: 19, url: "/clear-air/npc/npc_merrow.png" }),
+      pinNpc("pin_exp_banquet_npc_crane_1", "npc_crane", "Доктор Элеонора Крейн", 24, 58, {"crop": "half", "scale": 0.9, "anchor": "bottom", "zIndex": 2, "flipX": false}, { minRound: 14, maxRound: 15, url: "/clear-air/npc/npc_crane_banquet.png" }),
+      pinNpc("pin_exp_banquet_npc_orderly_2", "npc_orderly", "Ганс Мюллер (санитар закрытой палаты)", 78, 56, {"crop": "full", "scale": 0.74, "anchor": "bottom", "zIndex": 1, "flipX": true}, { minRound: 16, maxRound: 16, url: "/clear-air/npc/npc_orderly_waiter.png" }),
         ],
       },
       160,
@@ -101,7 +101,7 @@ export const exp: Part = {
         mapX: 34,
         mapY: 46,
         sceneObjects: [
-      pinNpc("pin_exp_storage_npc_dalton_0", "npc_dalton", "Мэри Далтон (журналистка «Бэклундского вестника»)", 64, 64, {"crop": "bust", "scale": 1.05, "anchor": "bottom", "zIndex": 3, "flipX": true}, {}),
+      pinNpc("pin_exp_storage_npc_dalton_0", "npc_dalton", "Мэри Далтон (журналистка «Бэклундского вестника»)", 64, 64, {"crop": "bust", "scale": 1.05, "anchor": "bottom", "zIndex": 3, "flipX": true}, { url: "/clear-air/npc/npc_dalton.png" }),
       pinInspect("pin_clue_side1_expo_crates", "ins_clue_side1_expo_crates", "Бирки на ящиках «Хрупкое — Св. Иуда»", 18, 72),
       pinInspect("pin_item_tuning_fork", "item_item_tuning_fork", "Ящик Св. Иуды", 42, 58),
         ],

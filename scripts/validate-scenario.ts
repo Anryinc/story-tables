@@ -42,11 +42,20 @@ function validateDoc(doc: ScenarioDocument, root = process.cwd()): Issue[] {
           issues.push({ level: "error", msg: `${n.id} pin ${pin.id}: dangling linkNodeId ${pin.linkNodeId}` });
         }
         checkImage(pin.url, `${n.id}/${pin.id}`, root, issues);
+        for (const v of pin.variants ?? []) checkImage(v.url, `${n.id}/${pin.id} variant`, root, issues);
       }
       checkImage(n.data.background, `${n.id} background`, root, issues);
       for (const b of n.data.backgrounds ?? []) checkImage(b.url, `${n.id} bg ${b.id}`, root, issues);
     }
-    if (n.kind === "npc") checkImage(n.data.portraitUrl, `${n.id} portrait`, root, issues);
+    if (n.kind === "npc") {
+      checkImage(n.data.portraitUrl, `${n.id} portrait`, root, issues);
+      for (const [att, view] of Object.entries(n.data.attitudes ?? {})) {
+        checkImage(view.portraitUrl, `${n.id} ${att} portrait`, root, issues);
+      }
+    }
+    checkImage(n.data.imageUrl, `${n.id} image`, root, issues);
+    checkImage(n.data.grantItem?.imageUrl, `${n.id} item`, root, issues);
+    checkImage(n.data.grantClue?.imageUrl, `${n.id} clue`, root, issues);
     if (n.data.startLocationId && !locIds.has(n.data.startLocationId)) {
       issues.push({ level: "error", msg: `${n.id}: bad startLocationId` });
     }
@@ -65,6 +74,25 @@ function validateDoc(doc: ScenarioDocument, root = process.cwd()): Issue[] {
   }
 
   checkImage(doc.manifest.coverImage, "cover", root, issues);
+
+  const walkImages = (obj: unknown, label: string) => {
+    if (!obj || typeof obj !== "object") return;
+    const o = obj as Record<string, unknown>;
+    if (typeof o.imageUrl === "string") checkImage(o.imageUrl, label, root, issues);
+    if (typeof o.portraitUrl === "string") checkImage(o.portraitUrl, label, root, issues);
+    if (typeof o.url === "string" && (o.url.startsWith("/") || o.url.startsWith("public/"))) {
+      checkImage(o.url, label, root, issues);
+    }
+    for (const v of Object.values(o)) {
+      if (Array.isArray(v)) v.forEach((item) => walkImages(item, label));
+      else if (v && typeof v === "object") walkImages(v, label);
+    }
+  };
+  walkImages(doc.characters, "character");
+  walkImages(doc.timeline, "timeline");
+  walkImages(doc.worldEvents, "world event");
+  walkImages(doc.deductions, "deduction");
+  walkImages(doc.endings, "ending");
 
   // Reachability from start
   const compiled = compileScenario(doc);
@@ -234,7 +262,7 @@ function checkImage(url: string | undefined, label: string, root: string, issues
   if (url.startsWith("blob:") || url.startsWith("data:") || url.startsWith("http")) return;
   const path = url.startsWith("/") ? resolve(root, "public", url.slice(1)) : resolve(root, "public", url);
   if (!existsSync(path)) {
-    issues.push({ level: "warn", msg: `missing image for ${label}: ${url}` });
+    issues.push({ level: "error", msg: `missing image for ${label}: ${url}` });
   }
 }
 

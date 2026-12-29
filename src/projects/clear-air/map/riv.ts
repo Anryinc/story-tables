@@ -14,7 +14,7 @@ export const riv: Part = {
         mapX: 12,
         mapY: 18,
         sceneObjects: [
-      pinNpc("pin_riv_ferry_pier_npc_ferryman_0", "npc_ferryman", "Старый Барнаби (паромщик на Тассоке)", 68, 62, {"crop": "half", "scale": 0.95, "anchor": "bottom", "zIndex": 2, "flipX": true}, {}),
+      pinNpc("pin_riv_ferry_pier_npc_ferryman_0", "npc_ferryman", "Старый Барнаби (паромщик на Тассоке)", 68, 62, {"crop": "half", "scale": 0.95, "anchor": "bottom", "zIndex": 2, "flipX": true}, { url: "/clear-air/npc/npc_ferryman.png" }),
       pinInspect("pin_clue_side2_ferry_debt", "ins_clue_side2_ferry_debt", "Копия просроченного векселя старого Барнаби", 18, 72),
         ],
       },
@@ -31,7 +31,7 @@ export const riv: Part = {
         mapX: 34,
         mapY: 18,
         sceneObjects: [
-      pinNpc("pin_riv_coal_wharf_npc_contractor_0", "npc_contractor", "Хьюго Брент (подрядчик канализационных работ)", 30, 58, {"crop": "half", "scale": 0.92, "anchor": "bottom", "zIndex": 2, "flipX": false}, { minRound: 1, maxRound: 12 }),
+      pinNpc("pin_riv_coal_wharf_npc_contractor_0", "npc_contractor", "Хьюго Брент (подрядчик канализационных работ)", 30, 58, {"crop": "half", "scale": 0.92, "anchor": "bottom", "zIndex": 2, "flipX": false}, { minRound: 1, maxRound: 12, url: "/clear-air/npc/npc_contractor.png" }),
       pinInspect("pin_clue_main_night_escort", "ins_clue_main_night_escort", "Показания докера и следы у угольного причала", 18, 72),
       pinInspect("pin_clue_main_sewer_rule", "ins_clue_main_sewer_rule", "Правило прохода через старый коллектор", 48, 72),
       pinInspect("pin_clue_false3_missing_loaders", "ins_clue_false3_missing_loaders", "Жалоба артельщика о пропаже трёх грузчиков", 78, 72),
@@ -52,8 +52,8 @@ export const riv: Part = {
         mapX: 56,
         mapY: 18,
         sceneObjects: [
-      pinNpc("pin_riv_bridge_pub_npc_greave_0", "npc_greave", "Альфред Грив", 28, 58, {"crop": "bust", "scale": 1.12, "anchor": "bottom", "zIndex": 3, "flipX": false}, { minRound: 3, maxRound: 10 }),
-      pinNpc("pin_riv_bridge_pub_npc_delacroix_1", "npc_delacroix", "Анри Делакруа (интисский посредник)", 72, 56, {"crop": "half", "scale": 0.92, "anchor": "bottom", "zIndex": 2, "flipX": true}, { minRound: 1, maxRound: 12 }),
+      pinNpc("pin_riv_bridge_pub_npc_greave_0", "npc_greave", "Альфред Грив", 28, 58, {"crop": "bust", "scale": 1.12, "anchor": "bottom", "zIndex": 3, "flipX": false}, { minRound: 3, maxRound: 10, url: "/clear-air/npc/npc_greave.png" }),
+      pinNpc("pin_riv_bridge_pub_npc_delacroix_1", "npc_delacroix", "Анри Делакруа (интисский посредник)", 72, 56, {"crop": "half", "scale": 0.92, "anchor": "bottom", "zIndex": 2, "flipX": true}, { minRound: 1, maxRound: 12, url: "/clear-air/npc/npc_delacroix.png" }),
       pinInspect("pin_clue_side1_delacroix_wine", "ins_clue_side1_delacroix_wine", "Накладные «виноторговца» Анри Делакруа", 18, 72),
       pinInspect("pin_riv_bridge_pub_char_victor", "ins_riv_bridge_pub_char_victor", "Заметить", 80, 40, { requiresCharacterId: "char_victor" }),
         ],
@@ -71,7 +71,7 @@ export const riv: Part = {
         mapX: 78,
         mapY: 18,
         sceneObjects: [
-      pinNpc("pin_riv_pump_station_npc_contractor_0", "npc_contractor", "Хьюго Брент (подрядчик канализационных работ)", 22, 44, {"crop": "full", "scale": 0.62, "anchor": "bottom", "zIndex": 1, "flipX": false}, { minRound: 13, maxRound: 20 }),
+      pinNpc("pin_riv_pump_station_npc_contractor_0", "npc_contractor", "Хьюго Брент (подрядчик канализационных работ)", 22, 44, {"crop": "full", "scale": 0.62, "anchor": "bottom", "zIndex": 1, "flipX": false}, { minRound: 13, maxRound: 20, url: "/clear-air/npc/npc_contractor_full.png" }),
       pinEntity("pin_riv_pump_station_ent_boiler_collector_1", "pr_ent_boiler_collector_riv_pump_station", "ent_boiler_collector", "/clear-air/entity/ent_boiler_collector.png", 50, 58, {"crop": "full", "scale": 0.95, "anchor": "bottom", "zIndex": 2, "flipX": false}, { requiresCounters: [{ id: "cnt_boiler_step", eq: 2 }], requiresFlag: "ent_boiler_active" }),
       pinInspect("pin_clue_main_choir_vision", "ins_clue_main_choir_vision", "Видение из поющего стекла (приманка Остатка)", 18, 72),
         ],
@@ -89,7 +89,7 @@ export const riv: Part = {
         mapX: 12,
         mapY: 46,
         sceneObjects: [
-      pinNpc("pin_riv_barge_npc_krome_0", "npc_krome", "Сайлас Кром (управляющий заводом Мерроу)", 52, 60, {"crop": "bust", "scale": 1.15, "anchor": "bottom", "zIndex": 3, "flipX": false}, { minRound: 11, maxRound: 12 }),
+      pinNpc("pin_riv_barge_npc_krome_0", "npc_krome", "Сайлас Кром (управляющий заводом Мерроу)", 52, 60, {"crop": "bust", "scale": 1.15, "anchor": "bottom", "zIndex": 3, "flipX": false}, { minRound: 11, maxRound: 12, url: "/clear-air/npc/npc_krome.png" }),
       pinInspect("pin_clue_side2_barge_lead", "ins_clue_side2_barge_lead", "Свинцовые листы в трюме баржи «Леди Тассок»", 18, 72),
       pinInspect("pin_clue_false3_smuggler_note", "ins_clue_false3_smuggler_note", "Запись в судовом журнале баржи «Леди Тассок»", 48, 72),
       pinInspect("pin_riv_barge_char_victor", "ins_riv_barge_char_victor", "Заметить", 80, 40, { requiresCharacterId: "char_victor" }),
