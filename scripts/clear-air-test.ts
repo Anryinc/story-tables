@@ -277,6 +277,22 @@ function playBetrayalSabotage() {
   check(nayBlock.ok, "betrayal: nay accepted");
   check(!eng.snapshotFor(host).finaleProposal, "betrayal: nay clears proposal");
   check(eng.snapshotFor(host).phase !== "ended", "betrayal: nay does not end game");
+  const nayMem = (eng.snapshotFor(host).myMemories ?? []).concat(
+    ...(eng.snapshotFor(host).myPopups ?? []).map((p) => ({ title: p.title, body: p.body })),
+  );
+  // Popups may still hold the rejection text
+  const nayPop = (eng.snapshotFor(host).myPopups ?? []).some((p) =>
+    /против:\s*.*эдит|эдит.*против/i.test(`${p.title} ${p.body}`),
+  );
+  const nayText = (eng.snapshotFor(host).myPopups ?? [])
+    .map((p) => `${p.title} ${p.body}`)
+    .join("\n");
+  check(
+    /против:/i.test(nayText) && /эдит|карвер/i.test(nayText),
+    `betrayal: nay names the against voter (${nayText.slice(0, 120)})`,
+  );
+  void nayMem;
+  void nayPop;
 
   // Re-propose and betray → blast swap
   eng.openEncounter(host, choirId);
@@ -300,8 +316,18 @@ function playBetrayalSabotage() {
   );
   const mem = eng.snapshotFor(host).myMemories ?? [];
   check(
-    mem.some((m) => /предательств|срыва/i.test(`${m.title} ${m.body}`)),
-    "betrayal: feedback memory present",
+    mem.some((m) => /план сорвал|контур рванул|сорвался/i.test(`${m.title} ${m.body}`)),
+    "betrayal: in-world failure memory present",
+  );
+  const end = eng.snapshotFor(host).ending;
+  check(Boolean(end?.betrayal), "betrayal: ending reveals betrayer");
+  check(
+    /эдит/i.test(end?.betrayal?.name ?? "") && Boolean(end?.betrayal?.role),
+    `betrayal: ending names Edith (${end?.betrayal?.name} / ${end?.betrayal?.role})`,
+  );
+  check(
+    /эдит/i.test(end?.body ?? ""),
+    "betrayal: ending body includes betrayer identity",
   );
 }
 

@@ -21,6 +21,8 @@ import type {
   EncounterChoice,
   EndingRule,
   EndingWhen,
+  ProgressHintStage,
+  SecretObjective,
   WorldEventRule,
 } from "./scenario/effects";
 import type { ScenarioCharacter } from "./scenario/types";
@@ -30,6 +32,7 @@ import {
   serializeNpcRuntime,
 } from "./engine/npc-runtime";
 import { MAX_PARTY } from "@/projects/roster";
+import { clearAirCaseHints } from "@/projects/clear-air/case-hints";
 import type {
   ActionIntent,
   ActionOption,
@@ -214,6 +217,13 @@ export class TurnEngine {
   private disconnected = new Set<string>();
   private skipped = new Set<string>();
   private gameEnded = false;
+  /** Last group sabotage — revealed on the ending screen. */
+  private lastBetrayal: {
+    clientId: string;
+    name: string;
+    role: string;
+    summary: string;
+  } | null = null;
   private boards = new Map<string, BoardSession>();
   private presentedDeductions: PresentedDeduction[] = [];
   private revealedClueIds = new Set<string>();
@@ -296,6 +306,7 @@ export class TurnEngine {
           ? {
               title: c.secretObjective.title,
               body: c.secretObjective.body,
+              // Progressive hint resolved per viewing client in characterOptionsFor.
               progressHint: c.secretObjective.progressHint,
             }
           : undefined,
@@ -401,6 +412,7 @@ export class TurnEngine {
     this.endingByClient.clear();
     this.pendingEncounter.clear();
     this.finaleProposal = null;
+    this.lastBetrayal = null;
     this.disconnected.clear();
     this.skipped.clear();
     this.gameEnded = false;
@@ -1408,19 +1420,30 @@ export class TurnEngine {
             };
           }
         }
+        const betrayal = this.lastBetrayal
+          ? {
+              name: this.lastBetrayal.name,
+              role: this.lastBetrayal.role,
+              summary: this.lastBetrayal.summary,
+            }
+          : null;
+        const bodyWithBetrayal = betrayal
+          ? `${ending.body}\n\nПозже стало ясно: план сорвала ${betrayal.name} (${betrayal.role}). ${betrayal.summary}`
+          : ending.body;
         const view: EndingView = {
           id: ending.id,
           title: ending.title,
-          body: ending.body,
+          body: bodyWithBetrayal,
           personal,
           stopGame: ending.stopGame,
+          betrayal,
         };
         this.endingByClient.set(s.clientId, view);
-        this.pushPopup(s.clientId, ending.title, ending.body, this.round, undefined, "ending");
+        this.pushPopup(s.clientId, ending.title, bodyWithBetrayal, this.round, undefined, "ending");
         this.addMemory(s.clientId, {
           id: `ending:${ending.id}`,
           title: ending.title,
-          body: ending.body,
+          body: bodyWithBetrayal,
           source: "Финал",
         });
         if (personal) {
@@ -1429,6 +1452,14 @@ export class TurnEngine {
             title: personal.title,
             body: personal.body,
             source: "Личный исход",
+          });
+        }
+        if (betrayal) {
+          this.addMemory(s.clientId, {
+            id: `ending:${ending.id}:betrayal`,
+            title: "Кто сорвал план",
+            body: `${betrayal.name} (${betrayal.role}). ${betrayal.summary}`,
+            source: "Финал",
           });
         }
       }
@@ -1677,33 +1708,40 @@ export class TurnEngine {
   /** Betrayal vetoes the proposal and may force an alternate costly outcome. */
   private resolveBetrayalSabotage(prop: FinaleProposal, betrayerId: string) {
     const betrayer = this.seats.find((s) => s.clientId === betrayerId);
-    const name =
-      (betrayer?.characterId ? this.charById(betrayer.characterId)?.givenName : null) ||
-      betrayer?.displayName ||
-      "Кто-то";
+    const ch = betrayer?.characterId ? this.charById(betrayer.characterId) : null;
+    const name = ch?.givenName || betrayer?.displayName || "Кто-то";
+    const role = ch?.name || "неизвестная роль";
     this.flags.finale_betrayed = true;
-    let outcome =
-      `${name} предаёт общий план у сосуда. Предложение «${prop.label}» сорвано — группа должна выбрать снова.`;
-    // Silence deal: saboteur forces a blast stop instead of a quiet bargain.
+    // In-world explanation for the table (what failed) — identity named on the ending screen.
+    let world =
+      "План у сосуда сорвался: в решающий миг кто-то из присутствующих пошёл против общего решения. Предложение снято — нужно выбрать снова.";
+    let summary = `План «${prop.label}» сорван саботажем у сосуда.`;
     if (prop.choiceId === "silence" || prop.choiceId === "seal_choir") {
       this.flags.end_trigger_blast = true;
       this.flags.silence_vetoed = true;
-      outcome =
-        `${name} срывает сделку с тишиной и рвёт главный контур. Город спасён ценой взрыва на насосной — это не тихий договор.`;
+      world =
+        "План у сосуда сорвался: вместо тихого договора главный контур рвануло с грохотом. Сеть замолчала ценой взрыва на насосной — это уже не та сделка, о которой говорили.";
+      summary =
+        "Вместо сделки с тишиной сеть оборвали взрывом на насосной — город спасён дорогой ценой.";
     } else if (prop.choiceId === "mi9") {
       this.flags.victor_betrayed_mi9 = true;
       this.clearFlags(["end_trigger_mi9"]);
-      outcome = `${name} срывает сигнал Гриву. Корона не забирает сосуд этим ходом — ищите другой финал.`;
+      world =
+        "План у сосуда сорвался: сигнал, который должен был вызвать чужой отряд, оборвали изнутри. Корона этим ходом сосуд не забирает — ищите другой путь.";
+      summary = "Сигнал Короны сорван изнутри группы.";
     } else if (prop.choiceId === "seal" || prop.source === "item") {
       this.clearFlags(["end_trigger_morning"]);
-      outcome = `${name} мешает запечатать саркофаг. Крышка не села — попробуйте снова или выберите другой путь.`;
+      world =
+        "План у сосуда сорвался: крышка не села — кто-то помешал запечатать сосуд в решающий миг. Можно попробовать снова или выбрать другой путь.";
+      summary = "Запечатывание сорвано саботажем у сосуда.";
     }
+    this.lastBetrayal = { clientId: betrayerId, name, role, summary };
     for (const s of this.players()) {
-      this.pushPopup(s.clientId, "Предательство у финала", outcome, this.round);
+      this.pushPopup(s.clientId, "План сорвался", world, this.round);
       this.addMemory(s.clientId, {
         id: `finale:betray:${prop.choiceId}:${this.round}`,
-        title: "Предательство у финала",
-        body: outcome,
+        title: "План сорвался",
+        body: world,
         source: "Групповой финал",
       });
     }
@@ -1747,11 +1785,22 @@ export class TurnEngine {
     }
 
     if (fail) {
+      const nayNames = nays.map((s) => {
+        const ch = s.characterId ? this.charById(s.characterId) : null;
+        const who = ch?.givenName || s.displayName;
+        const role = ch?.name;
+        return role ? `${who} (${role})` : who;
+      });
+      const againstLine = nayNames.length
+        ? ` Против: ${nayNames.join(", ")}.`
+        : timedOut
+          ? " Время вышло без полного «за»."
+          : "";
       for (const s of this.players()) {
         this.pushPopup(
           s.clientId,
           "Решение отклонено",
-          `Нет единогласия по «${prop.label}» (${ayes.length} за / ${nays.length} против из ${present.length} на месте). Предложение снято — можно выбрать другой финал.`,
+          `Нет единогласия по «${prop.label}» (${ayes.length} за / ${nays.length} против из ${present.length} на месте).${againstLine} Предложение снято — можно выбрать другой финал.`,
           this.round,
         );
       }
@@ -3134,11 +3183,67 @@ export class TurnEngine {
       }));
     }
     const mine = this.seats.find((s) => s.clientId === clientId)?.characterId;
-    return all.map((c) =>
-      c.id === mine
-        ? c
-        : { ...c, blurb: "", briefing: undefined, personalGoal: undefined, abilities: [] },
-    );
+    return all.map((c) => {
+      if (c.id !== mine) {
+        return { ...c, blurb: "", briefing: undefined, personalGoal: undefined, abilities: [] };
+      }
+      if (!c.personalGoal) return c;
+      const ch = this.charById(c.id);
+      const hint = this.resolveProgressHint(clientId, ch?.secretObjective, c.id);
+      return {
+        ...c,
+        personalGoal: { ...c.personalGoal, progressHint: hint ?? c.personalGoal.progressHint },
+      };
+    });
+  }
+
+  /** Latest matching progressive Case hint (vague early → concrete after finds). */
+  private resolveProgressHint(
+    clientId: string,
+    obj: SecretObjective | undefined,
+    characterId: string,
+  ): string | undefined {
+    const pack =
+      this.projectId === "clear-air" ? clearAirCaseHints(characterId) : null;
+    const early = pack?.progressHint ?? obj?.progressHint;
+    const stages = pack?.progressHints ?? obj?.progressHints;
+    if (!stages?.length) return early;
+    let best = early;
+    for (const stage of stages) {
+      if (this.progressStageOpen(clientId, stage)) best = stage.text;
+    }
+    return best;
+  }
+
+  private progressStageOpen(clientId: string, stage: ProgressHintStage): boolean {
+    if (stage.minRound != null && this.round < stage.minRound) return false;
+    if (stage.requiresFinaleOpen) {
+      const finale =
+        this.flags.finale_window_open ||
+        this.flags.unlock_und_resonator_chamber ||
+        this.flags.mid_pressure ||
+        this.locationOf.get(clientId) === "und_resonator_chamber";
+      if (!finale) return false;
+    }
+    if (stage.requiresAllFlags?.length && !stage.requiresAllFlags.every((f) => this.flags[f])) {
+      return false;
+    }
+    if (stage.requiresAnyFlags?.length && !stage.requiresAnyFlags.some((f) => this.flags[f])) {
+      return false;
+    }
+    if (stage.requiresVisitedAny?.length) {
+      const vis = this.visitedOf.get(clientId) ?? new Set();
+      const here = this.locationOf.get(clientId);
+      if (here) vis.add(here);
+      if (!stage.requiresVisitedAny.some((id) => vis.has(id))) return false;
+    }
+    if (stage.requiresItemId) {
+      if (!(this.itemsOf.get(clientId) ?? []).some((i) => i.id === stage.requiresItemId)) return false;
+    }
+    if (stage.requiresClueId) {
+      if (!(this.cluesOf.get(clientId) ?? []).some((c) => c.id === stage.requiresClueId)) return false;
+    }
+    return true;
   }
 
   private locationMapFor(clientId: string): MapLocationView[] {

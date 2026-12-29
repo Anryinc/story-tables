@@ -156,11 +156,11 @@ export function PopupModal({
           </p>
         </div>
         <div style={{ display: "grid", gap: 8, marginTop: 16 }}>
-          {remaining > 2 && onDismissAll ? (
+          {remaining > 0 && onDismissAll ? (
             <button
               type="button"
               className="btn btn-primary"
-              style={{ width: "100%", flex: "0 0 auto", minHeight: 48 }}
+              style={{ width: "100%", flex: "0 0 auto", minHeight: remaining > 1 ? 48 : undefined }}
               onClick={onDismissAll}
             >
               Закрыть все окна ({remaining + 1})
@@ -168,17 +168,12 @@ export function PopupModal({
           ) : null}
           <button
             type="button"
-            className={remaining > 2 ? "btn" : "btn btn-primary"}
+            className={remaining > 0 ? "btn" : "btn btn-primary"}
             style={{ width: "100%", flex: "0 0 auto" }}
             onClick={onDismiss}
           >
             {remaining > 0 ? `Понятно · ещё ${remaining}` : "Понятно"}
           </button>
-          {remaining > 0 && remaining <= 2 && onDismissAll ? (
-            <button type="button" className="btn" style={{ width: "100%" }} onClick={onDismissAll}>
-              Закрыть все окна
-            </button>
-          ) : null}
         </div>
       </div>
     </div>

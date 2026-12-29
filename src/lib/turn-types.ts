@@ -210,6 +210,8 @@ export type EndingView = {
   body: string;
   personal?: { title: string; body: string } | null;
   stopGame?: boolean;
+  /** Revealed when a sabotage/betrayal changed the group outcome. */
+  betrayal?: { name: string; role: string; summary: string } | null;
 };
 
 export type EncounterView = {

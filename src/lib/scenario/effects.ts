@@ -240,13 +240,32 @@ export type EndingRule = {
   clearFlags?: string[];
 };
 
+/** Progressive Case-tab hint: vague early, more concrete only after related progress. */
+export type ProgressHintStage = {
+  text: string;
+  requiresAnyFlags?: string[];
+  requiresAllFlags?: string[];
+  /** Player must have visited at least one of these locations. */
+  requiresVisitedAny?: string[];
+  requiresItemId?: string;
+  requiresClueId?: string;
+  minRound?: number;
+  /** Only after the finale window / chamber is in play. */
+  requiresFinaleOpen?: boolean;
+};
+
 /** Secret personal objective on a character, evaluated at ending time. */
 export type SecretObjective = {
   id: string;
   title: string;
   body: string;
-  /** Soft hint when a conclusion does not advance this goal (no truth spoilers). */
+  /**
+   * Soft early hint (goal-level, in-world). Prefer `progressHints` stages when present:
+   * the latest stage whose gates match is shown on the Case tab.
+   */
   progressHint?: string;
+  /** Ordered vague → concrete. Never name exact finale buttons until requiresFinaleOpen. */
+  progressHints?: ProgressHintStage[];
   /** Shown only to that player when conditions match at finale. */
   successTitle?: string;
   successBody?: string;

@@ -1,7 +1,7 @@
 /**
- * Case-tab follower: each role takes mid-game + chamber personal actions
- * named on the Case progressHint, then a compatible group ending.
- * Reports per-role personal success rate.
+ * Case-tab follower: progressive hints stay vague early; later stages unlock
+ * after related visits/flags. Chamber role actions still fulfil personal goals.
+ * Reports per-role success rate and median finish round.
  */
 import { compileScenario } from "@/lib/scenario/compile";
 import { TurnEngine } from "@/lib/turn-engine";
@@ -86,7 +86,14 @@ function forceCounters(eng: TurnEngine, counters: Record<string, number>) {
 }
 
 function setLoc(eng: TurnEngine, clientId: string, loc: string) {
-  (eng as unknown as { locationOf: Map<string, string> }).locationOf.set(clientId, loc);
+  const any = eng as unknown as {
+    locationOf: Map<string, string>;
+    visitedOf: Map<string, Set<string>>;
+  };
+  any.locationOf.set(clientId, loc);
+  const vis = any.visitedOf.get(clientId) ?? new Set();
+  vis.add(loc);
+  any.visitedOf.set(clientId, vis);
 }
 
 function grantItem(eng: TurnEngine, clientId: string, itemId: string) {
@@ -163,6 +170,8 @@ function isPersonalSuccess(title: string | undefined | null): boolean {
   );
 }
 
+const SPOILER_RE = /личн\s*·|финал\s*·|«[^»]*(саркофаг|сигнал гриву|сделк)/i;
+
 function runCaseRole(
   characterId: string,
   label: string,
@@ -178,14 +187,24 @@ function runCaseRole(
   const ids = seats.map((s) => s.clientId);
   closeRound(eng, host, ids);
 
-  // Case-tab progressHint mid-game steps (forced as if the player followed them).
-  setup(eng, host);
-  const hint = eng.snapshotFor(host).characterOptions.find((c) => c.id === characterId)?.personalGoal
+  // R1 Case hint must be goal-level — no finale button recipes.
+  const early = eng.snapshotFor(host).characterOptions.find((c) => c.id === characterId)?.personalGoal
     ?.progressHint;
-  check(Boolean(hint && hint.length > 20), `${label}: Case progressHint present`);
+  check(Boolean(early && early.length > 20), `${label}: early Case hint present`);
+  check(!SPOILER_RE.test(early ?? ""), `${label}: early hint not a button recipe («${early}»)`);
 
-  forceFlags(eng, ["crane_neutralized", "unlock_und_resonator_chamber"]);
+  setup(eng, host);
+  // Mid progress should still yield a hint (may deepen).
+  const mid = eng.snapshotFor(host).characterOptions.find((c) => c.id === characterId)?.personalGoal
+    ?.progressHint;
+  check(Boolean(mid), `${label}: mid Case hint present`);
+
+  forceFlags(eng, ["crane_neutralized", "unlock_und_resonator_chamber", "finale_window_open"]);
   for (const id of ids) setLoc(eng, id, "und_resonator_chamber");
+  const late = eng.snapshotFor(host).characterOptions.find((c) => c.id === characterId)?.personalGoal
+    ?.progressHint;
+  check(Boolean(late), `${label}: finale-open Case hint present`);
+
   const choirId = "pr_ent_glass_choir_und_resonator_chamber";
   eng.openEncounter(host, choirId);
   const enc = eng.snapshotFor(host).pendingEncounter;
@@ -207,7 +226,6 @@ function runCaseRole(
       const prop = eng.snapshotFor(id).finaleProposal;
       if (prop?.canVote) eng.submitIntent(id, { type: "finale_vote", vote: "aye" });
     }
-    // If no proposal yet, open chamber and pick matching finale
     if (!eng.snapshotFor(host).finaleProposal && eng.snapshotFor(host).phase !== "ended") {
       eng.openEncounter(host, choirId);
       const e2 = eng.snapshotFor(host).pendingEncounter;
@@ -230,16 +248,17 @@ function runCaseRole(
   const snap = eng.snapshotFor(host);
   const title = snap.ending?.personal?.title;
   const ok = isPersonalSuccess(title);
+  const round = snap.round;
   check(snap.phase === "ended", `${label} reached ending`);
   check(ok, `${label} personal success under Case policy (got «${title ?? "none"}»)`);
   console.log(
-    `  CASE ${label}: ending=${snap.ending?.id ?? "?"} personal=«${title ?? "none"}» success=${ok ? 1 : 0}/1`,
+    `  CASE ${label}: ending=${snap.ending?.id ?? "?"} personal=«${title ?? "none"}» success=${ok ? 1 : 0}/1 @R${round}`,
   );
-  return { characterId, ok: ok ? 1 : 0, total: 1, title: title ?? "none" };
+  return { characterId, ok: ok ? 1 : 0, total: 1, title: title ?? "none", round };
 }
 
-console.log("case-policy per-role (follows Case tab)…");
-const rates: { characterId: string; ok: number; total: number; title: string }[] = [];
+console.log("case-policy per-role (progressive Case tab)…");
+const rates: { characterId: string; ok: number; total: number; title: string; round: number }[] = [];
 
 rates.push(
   runCaseRole(
@@ -250,6 +269,7 @@ rates.push(
       setNpcAttitude(eng, "npc_weiss", "restored_ally");
       grantItem(eng, host, "item_weiss_ruler");
       grantItem(eng, host, "item_lead_casket");
+      setLoc(eng, host, "upp_clinic_ward");
     },
     "role_lily_weiss",
     ["end_trigger_morning", "crane_neutralized"],
@@ -267,6 +287,7 @@ rates.push(
       present(eng, host, "ded_true_crane_mastermind");
       forceFlags(eng, ["arthur_debt_cleared"]);
       grantItem(eng, host, "item_lead_casket");
+      setLoc(eng, host, "east_newspaper");
     },
     "role_arthur_press",
     ["end_trigger_morning", "crane_neutralized"],
@@ -280,6 +301,7 @@ rates.push(
     (eng, host) => {
       forceFlags(eng, ["merrow_saved"]);
       grantItem(eng, host, "item_lead_casket");
+      setLoc(eng, host, "exp_banquet");
     },
     "role_edith_warrant",
     ["end_trigger_morning", "crane_neutralized"],
@@ -291,8 +313,10 @@ rates.push(
     "char_guy",
     "guy",
     (eng, host) => {
-      forceFlags(eng, ["ded_moore_cleared"]);
+      forceFlags(eng, ["ded_moore_cleared", "refuge_found"]);
+      forceCounters(eng, { cnt_clara_rescued_workers: 5 });
       grantItem(eng, host, "item_lead_casket");
+      setLoc(eng, host, "und_sewer_entry");
     },
     "role_guy_clara",
     ["end_trigger_morning", "crane_neutralized"],
@@ -306,6 +330,7 @@ rates.push(
     (eng, host) => {
       grantItem(eng, host, "item_glass_shard");
       grantItem(eng, host, "item_lead_casket");
+      setLoc(eng, host, "upp_clinic_ward");
     },
     "role_nora_keep",
     ["end_trigger_morning", "crane_neutralized"],
@@ -316,8 +341,9 @@ rates.push(
   runCaseRole(
     "char_victor",
     "victor",
-    (eng) => {
+    (eng, host) => {
       forceFlags(eng, ["mi9_deal_active", "deal_struck"]);
+      setLoc(eng, host, "riv_bridge_pub");
     },
     "role_victor_signal",
     ["end_trigger_mi9"],
@@ -331,6 +357,7 @@ rates.push(
     (eng, host) => {
       forceFlags(eng, ["side4_orphans_cured"]);
       grantItem(eng, host, "item_lead_casket");
+      setLoc(eng, host, "upp_clinic_ward");
     },
     "role_martin_seal_church",
     ["end_trigger_morning", "crane_neutralized"],
@@ -339,10 +366,15 @@ rates.push(
 
 console.log("CASE_POLICY personal_success_by_role:");
 for (const r of rates) {
-  console.log(`  ${r.characterId}: ${r.ok}/${r.total} («${r.title}»)`);
+  console.log(`  ${r.characterId}: ${r.ok}/${r.total} («${r.title}») @R${r.round}`);
 }
 const hit = rates.filter((r) => r.ok).length;
+const rounds = rates.map((r) => r.round).sort((a, b) => a - b);
+const mid = rounds[Math.floor((rounds.length - 1) / 2)]!;
+const mid2 = rounds[Math.ceil((rounds.length - 1) / 2)]!;
+const median = (mid + mid2) / 2;
 console.log(`CASE_POLICY success_rate=${hit}/${rates.length}`);
+console.log(`CASE_POLICY median_round=${median}`);
 check(hit >= Math.ceil(rates.length * 0.7), `case-policy ≥70% roles succeed (got ${hit}/${rates.length})`);
 
 console.log(`case-policy: ${passes} passed, ${fails.length} failed`);

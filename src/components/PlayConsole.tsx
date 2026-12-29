@@ -227,6 +227,18 @@ export function PlayConsole({
             {room.ending.title}
           </h1>
           <p className="muted" style={{ fontSize: 15, lineHeight: 1.5 }}>{room.ending.body}</p>
+          {room.ending.betrayal ? (
+            <div style={{ marginTop: 12, paddingTop: 12, borderTop: "1px solid var(--line)" }}>
+              <p className="brass" style={{ fontSize: 11, margin: 0 }}>Кто сорвал план</p>
+              <p style={{ margin: "4px 0 0", color: "var(--paper)" }}>
+                {room.ending.betrayal.name}
+                <span className="muted"> · {room.ending.betrayal.role}</span>
+              </p>
+              <p className="muted" style={{ fontSize: 14, margin: "4px 0 0" }}>
+                {room.ending.betrayal.summary}
+              </p>
+            </div>
+          ) : null}
           {room.ending.personal ? (
             <div style={{ marginTop: 12, paddingTop: 12, borderTop: "1px solid var(--line)" }}>
               <p className="brass" style={{ fontSize: 11, margin: 0 }}>Личный исход</p>
@@ -1160,7 +1172,7 @@ export function PlayConsole({
                 <p className="muted" style={{ margin: "4px 0 0" }}>{me.personalGoal.body}</p>
                 {me.personalGoal.progressHint ? (
                   <>
-                    <p className="brass" style={{ fontSize: 10, margin: "8px 0 0" }}>ШАГИ СЕЙЧАС</p>
+                    <p className="brass" style={{ fontSize: 10, margin: "8px 0 0" }}>НАМЁК</p>
                     <p className="muted" style={{ margin: 0 }}>{me.personalGoal.progressHint}</p>
                   </>
                 ) : null}
