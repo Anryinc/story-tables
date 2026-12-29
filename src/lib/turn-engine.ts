@@ -18,6 +18,7 @@ import type { TimelineRule } from "./scenario/compile";
 import type {
   ContentEffects,
   DeductionRule,
+  EncounterChoice,
   EndingRule,
   EndingWhen,
   WorldEventRule,
@@ -37,6 +38,7 @@ import type {
   DeductionBoardView,
   EndingView,
   EncounterView,
+  FinaleProposalView,
   HostBoardView,
   InventoryItem,
   JournalEntry,
@@ -58,6 +60,26 @@ function roundsWord(n: number): string {
   if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return "хода";
   return "ходов";
 }
+
+const WOUND_CURE_HINT =
+  "Лечение: действие «Перевязать раны», шкафчик в заводском лазарете, перевязка у Бёрка в аптеке, либо 2 раунда покоя.";
+
+const FINALE_VOTE_ROUNDS = 1;
+
+type FinaleProposal = {
+  presenceId: string;
+  choiceId: string;
+  proposedBy: string;
+  locationId: string;
+  label: string;
+  consequence: string;
+  votes: Map<string, "aye" | "nay" | "betray">;
+  openedRound: number;
+  deadlineRound: number;
+  source: "encounter" | "item";
+  itemId?: string;
+  useOnId?: string;
+};
 
 function intentKey(i: ActionIntent): string {
   switch (i.type) {
@@ -177,6 +199,7 @@ export class TurnEngine {
   private endingIds: string[] = [];
   private endingByClient = new Map<string, EndingView>();
   private pendingEncounter = new Map<string, EncounterView>();
+  private finaleProposal: FinaleProposal | null = null;
   private visitedOf = new Map<string, Set<string>>();
   private disconnected = new Set<string>();
   private skipped = new Set<string>();
@@ -363,6 +386,7 @@ export class TurnEngine {
     this.endingIds = [];
     this.endingByClient.clear();
     this.pendingEncounter.clear();
+    this.finaleProposal = null;
     this.disconnected.clear();
     this.skipped.clear();
     this.gameEnded = false;
@@ -425,6 +449,8 @@ export class TurnEngine {
       intent.type === "board_conclude" ||
       intent.type === "use_item" ||
       intent.type === "encounter" ||
+      intent.type === "finale_vote" ||
+      intent.type === "bandage" ||
       intent.type === "give"
     ) {
       const r = this.resolveFreeAction(clientId, intent);
@@ -597,25 +623,9 @@ export class TurnEngine {
     const ctx = this.gateCtx(clientId);
     if (!gateOpen(presence, this.flags, ctx))
       return { ok: false as const, error: "Встреча сейчас недоступна" };
-    const openChoices =
-      presence.choices?.filter((c) => gateOpen(c, this.flags, ctx)).map((c) => ({
-        id: c.id,
-        label: c.label,
-      })) ?? [];
-    if (!openChoices.some((c) => c.id === "__flee")) {
-      openChoices.push({ id: "__flee", label: "Отойти" });
-    }
-    const blockedHint =
-      openChoices.length === 1 && openChoices[0]?.id === "__flee"
-        ? " Сейчас нет подходящего действия — отойдите или вернитесь с нужным предметом / ролью."
-        : "";
-    this.pendingEncounter.set(clientId, {
-      presenceId: presence.id,
-      title: presence.title,
-      body: presence.body + blockedHint,
-      choices: openChoices,
-    });
-    this.pushPopup(clientId, presence.title, presence.body + blockedHint, this.round, undefined, "encounter");
+    this.setPendingEncounterFromPresence(clientId, presence);
+    const view = this.pendingEncounter.get(clientId)!;
+    this.pushPopup(clientId, presence.title, view.body, this.round, undefined, "encounter");
     this.afterStateChange();
     this.emit();
     return { ok: true as const };
@@ -993,6 +1003,7 @@ export class TurnEngine {
     this.intents.clear();
     const closed = this.round;
     this.round += 1;
+    this.tryResolveFinaleProposal();
     this.expireStatuses();
     for (const [, map] of this.abilityCooldown) {
       for (const [aid, until] of [...map.entries()]) {
@@ -1085,7 +1096,22 @@ export class TurnEngine {
     }
     if (clientId && fx.grantState) {
       const blocks = fx.grantState.blocks ?? defaultBlocks(fx.grantState.kind);
-      this.addState(clientId, { ...fx.grantState, kind: fx.grantState.kind ?? "mark", blocks });
+      const kind = fx.grantState.kind ?? "mark";
+      let body = fx.grantState.body;
+      let untilRound = fx.grantState.untilRound;
+      if (kind === "wounded") {
+        if (!untilRound) untilRound = this.round + 2;
+        if (!/лечен|перевяз|лазарет|аптек/i.test(body)) {
+          body = `${body} ${WOUND_CURE_HINT}`.trim();
+        }
+      }
+      this.addState(clientId, {
+        ...fx.grantState,
+        kind,
+        body,
+        blocks,
+        untilRound,
+      });
     }
     if (clientId && fx.clearStateId) this.clearStatus(clientId, fx.clearStateId);
     if (fx.unlockLocationId) {
@@ -1396,6 +1422,7 @@ export class TurnEngine {
         this.gameEnded = true;
         this.phase = "ended";
         this.pendingEncounter.clear();
+        this.finaleProposal = null;
         this.intents.clear();
       }
       break;
@@ -1412,6 +1439,8 @@ export class TurnEngine {
       | { type: "board_conclude" }
       | { type: "use_item" }
       | { type: "encounter" }
+      | { type: "finale_vote" }
+      | { type: "bandage" }
       | { type: "give" }
     >,
   ) {
@@ -1421,6 +1450,8 @@ export class TurnEngine {
     if (intent.type === "board_conclude") return this.presentDeduction(clientId, intent.deductionId);
     if (intent.type === "use_item") return this.resolveUseItem(clientId, intent.itemId, intent.useOnId, intent.targetId);
     if (intent.type === "encounter") return this.resolveEncounterChoice(clientId, intent.presenceId, intent.choiceId);
+    if (intent.type === "finale_vote") return this.resolveFinaleVote(clientId, intent.vote);
+    if (intent.type === "bandage") return this.resolveBandage(clientId);
     if (intent.type === "give") {
       const loc = this.locationOf.get(clientId);
       if (!loc || this.locationOf.get(intent.toClientId) !== loc)
@@ -1433,9 +1464,353 @@ export class TurnEngine {
     return { ok: false as const, error: "Нельзя" };
   }
 
+  private endingTriggerFlags(flags?: string[]) {
+    return (flags ?? []).filter((f) => f.startsWith("end_trigger_"));
+  }
+
+  private buildEncounterChoiceViews(
+    presence: { choices?: EncounterChoice[]; title: string; body: string; id: string },
+    clientId: string,
+  ): EncounterView["choices"] {
+    const ctx = this.gateCtx(clientId);
+    const out: EncounterView["choices"] = [];
+    for (const c of presence.choices ?? []) {
+      const hidden =
+        (c.hideIfFlag && this.flags[c.hideIfFlag]) ||
+        (c.hideIfFlags?.some((f) => this.flags[f]) ?? false);
+      if (hidden) continue;
+      const open = gateOpen(c, this.flags, ctx);
+      const interesting =
+        Boolean(c.availabilityHint) ||
+        /финал|попытка|саркофаг|сигнал|бой|сломить|скоб|башн|насосн/i.test(c.label);
+      if (open) {
+        out.push({
+          id: c.id,
+          label: c.label,
+          availabilityHint: c.availabilityHint,
+        });
+        continue;
+      }
+      if (!interesting) continue;
+      let lockHint = "недоступно вам сейчас";
+      if (c.requiresItemId && !(ctx.itemIds?.has(c.requiresItemId))) {
+        lockHint = `недоступно: нужен предмет «${c.requiresItemId.replace(/^item_/, "").replace(/_/g, " ")}»`;
+      } else if (c.requiresAllFlags?.includes("ded_choir_truth_known") && !this.flags.ded_choir_truth_known) {
+        lockHint = "недоступно: нужен вывод о правде хора на Доске";
+      } else if (c.requiresFlag === "mi9_deal_active" && !this.flags.mi9_deal_active) {
+        lockHint = "недоступно: нужен договор с MI9";
+      } else if (c.requiresFlag === "false_choir_trusted" && !this.flags.false_choir_trusted) {
+        lockHint = "недоступно: нужно сначала поверить видению хора";
+      } else if (c.requiresAllFlags?.includes("crane_neutralized") && !this.flags.crane_neutralized) {
+        lockHint = "недоступно: сначала обезвредьте Крейн";
+      } else if (c.requiresAllFlags?.includes("node1_tower_disabled") && !this.flags.node1_tower_disabled) {
+        lockHint = "недоступно: сначала стравите Башню в Червуде";
+      } else if (c.availabilityHint) {
+        lockHint = `недоступно: условие — ${c.availabilityHint.replace(/^доступно, потому что /i, "")}`;
+      }
+      out.push({
+        id: c.id,
+        label: c.label,
+        locked: true,
+        lockHint,
+        availabilityHint: c.availabilityHint,
+      });
+    }
+    if (!out.some((c) => c.id === "__flee")) {
+      out.push({ id: "__flee", label: "Отойти" });
+    }
+    return out;
+  }
+
+  private setPendingEncounterFromPresence(
+    clientId: string,
+    presence: { id: string; title: string; body: string; choices?: EncounterChoice[] },
+  ) {
+    const choices = this.buildEncounterChoiceViews(presence, clientId);
+    const openOnly = choices.filter((c) => !c.locked);
+    const blockedHint =
+      openOnly.length === 1 && openOnly[0]?.id === "__flee"
+        ? " Сейчас нет подходящего действия — отойдите или вернитесь с нужным предметом / ролью."
+        : "";
+    const lockedNote = choices.some((c) => c.locked)
+      ? " Серые кнопки видны, но закрыты — подпись объясняет, чего не хватает."
+      : "";
+    this.pendingEncounter.set(clientId, {
+      presenceId: presence.id,
+      title: presence.title,
+      body: presence.body + blockedHint + lockedNote,
+      choices,
+    });
+  }
+
+  private refreshEncounterForLocation(locationId: string, presenceId: string) {
+    const presence = this.findPresence(presenceId)?.presence;
+    if (!presence) return;
+    for (const s of this.players()) {
+      if (this.locationOf.get(s.clientId) !== locationId) continue;
+      if (this.isEliminated(s.clientId)) continue;
+      this.setPendingEncounterFromPresence(s.clientId, presence);
+    }
+  }
+
+  private beginFinaleProposal(
+    clientId: string,
+    opts: {
+      presenceId: string;
+      choiceId: string;
+      locationId: string;
+      label: string;
+      consequence: string;
+      source: "encounter" | "item";
+      itemId?: string;
+      useOnId?: string;
+    },
+  ) {
+    if (this.finaleProposal) {
+      return { ok: false as const, error: "Уже идёт групповое решение — дождитесь голосов" };
+    }
+    const present = this.players().filter((s) => this.locationOf.get(s.clientId) === opts.locationId);
+    this.pendingEncounter.clear();
+    this.finaleProposal = {
+      presenceId: opts.presenceId,
+      choiceId: opts.choiceId,
+      proposedBy: clientId,
+      locationId: opts.locationId,
+      label: opts.label,
+      consequence: opts.consequence,
+      votes: new Map([[clientId, "aye"]]),
+      openedRound: this.round,
+      deadlineRound: this.round + FINALE_VOTE_ROUNDS,
+      source: opts.source,
+      itemId: opts.itemId,
+      useOnId: opts.useOnId,
+    };
+    const proposer = this.seats.find((s) => s.clientId === clientId)?.displayName ?? "Игрок";
+    const locName = locationName(this.graph, opts.locationId);
+    for (const s of this.players()) {
+      const here = this.locationOf.get(s.clientId) === opts.locationId;
+      const body = here
+        ? `${proposer} предлагает: «${opts.label}». ${opts.consequence} Нужно согласие всех, кто сейчас в «${locName}». Можно голосовать «за», «против» или «предать» (личное противоречие). У остальных есть ~${FINALE_VOTE_ROUNDS} раунд, чтобы подойти.`
+        : `${proposer} запускает финальное решение в «${locName}»: «${opts.label}». Успейте подойти и проголосовать, иначе решат те, кто уже на месте.`;
+      this.pushPopup(s.clientId, "Групповой финал", body, this.round);
+    }
+    this.lastResultOf.set(clientId, `Предложено группе: ${opts.label}`);
+    if (present.length <= 1) {
+      this.flags[`finale_solo_pending:${opts.choiceId}`] = true;
+      this.pushPopup(
+        clientId,
+        "Подтверждение",
+        "Вы одни на месте. Нажмите «Подтвердить за группу», чтобы закрыть дело этим выбором — или «Против», чтобы отменить.",
+        this.round,
+      );
+    } else {
+      this.tryResolveFinaleProposal();
+    }
+    return { ok: true as const };
+  }
+
+  private resolveFinaleVote(clientId: string, vote: "aye" | "nay" | "betray") {
+    const prop = this.finaleProposal;
+    if (!prop) return { ok: false as const, error: "Нет голосования" };
+    const at = this.locationOf.get(clientId);
+    if (at !== prop.locationId) {
+      return {
+        ok: false as const,
+        error: `Голосовать можно только в «${locationName(this.graph, prop.locationId)}» — успейте подойти`,
+      };
+    }
+    const presentCount = this.players().filter(
+      (s) => this.locationOf.get(s.clientId) === prop.locationId && !this.isEliminated(s.clientId),
+    ).length;
+    // Solo: propose already cast aye — second aye is explicit confirm.
+    if (
+      presentCount === 1 &&
+      vote === "aye" &&
+      prop.votes.get(clientId) === "aye" &&
+      this.flags[`finale_solo_pending:${prop.choiceId}`]
+    ) {
+      this.flags[`finale_solo_confirm:${prop.choiceId}`] = true;
+    }
+    prop.votes.set(clientId, vote);
+    if (vote === "betray") {
+      const ch = this.seats.find((s) => s.clientId === clientId)?.characterId;
+      if (ch) this.flags[`finale_betray_${ch}`] = true;
+      if (ch === "char_victor") this.flags.victor_betrayed_mi9 = true;
+      if (ch === "char_martin" && prop.choiceId === "silence") {
+        this.flags.martin_opposed_silence = true;
+      }
+    }
+    const label =
+      vote === "aye" ? "за" : vote === "nay" ? "против" : "предательство / личный отказ";
+    this.lastResultOf.set(clientId, `Голос: ${label}`);
+    this.tryResolveFinaleProposal();
+    return { ok: true as const };
+  }
+
+  private tryResolveFinaleProposal() {
+    const prop = this.finaleProposal;
+    if (!prop || this.gameEnded) return;
+    const present = this.players().filter(
+      (s) => this.locationOf.get(s.clientId) === prop.locationId && !this.isEliminated(s.clientId),
+    );
+    if (!present.length) {
+      this.finaleProposal = null;
+      return;
+    }
+    const ayes = present.filter((s) => prop.votes.get(s.clientId) === "aye");
+    const nays = present.filter((s) => {
+      const v = prop.votes.get(s.clientId);
+      return v === "nay" || v === "betray";
+    });
+    const allVoted = present.every((s) => prop.votes.has(s.clientId));
+    const allAye = present.length > 1 && present.every((s) => prop.votes.get(s.clientId) === "aye");
+    const timedOut = this.round > prop.deadlineRound;
+    const soloOk =
+      present.length === 1 && Boolean(this.flags[`finale_solo_confirm:${prop.choiceId}`]);
+
+    const pass =
+      allAye ||
+      soloOk ||
+      (timedOut && ayes.length > nays.length) ||
+      (allVoted && present.length > 1 && ayes.length > nays.length);
+
+    const fail =
+      (allVoted && present.length > 1 && ayes.length <= nays.length) ||
+      (timedOut && ayes.length <= nays.length) ||
+      (present.length === 1 && prop.votes.get(present[0]!.clientId) === "nay");
+
+    if (fail) {
+      for (const s of this.players()) {
+        this.pushPopup(
+          s.clientId,
+          "Решение отклонено",
+          `Группа не приняла «${prop.label}». Можно предложить другой финал.`,
+          this.round,
+        );
+      }
+      this.finaleProposal = null;
+      delete this.flags[`finale_solo_pending:${prop.choiceId}`];
+      delete this.flags[`finale_solo_confirm:${prop.choiceId}`];
+      return;
+    }
+
+    if (!pass) return;
+    this.applyFinaleProposal(prop);
+  }
+
+  private applyFinaleProposal(prop: FinaleProposal) {
+    const actor = prop.proposedBy;
+    if (prop.source === "encounter") {
+      const found = this.findPresence(prop.presenceId);
+      const choice = found?.presence.choices?.find((c) => c.id === prop.choiceId);
+      if (!choice) {
+        this.finaleProposal = null;
+        return;
+      }
+      this.applyContentEffects(actor, choice);
+      if (choice.consumeItem && choice.requiresItemId) {
+        this.itemsOf.set(
+          actor,
+          (this.itemsOf.get(actor) ?? []).filter((i) => i.id !== choice.requiresItemId),
+        );
+      }
+      for (const s of this.players()) {
+        this.pushPopup(s.clientId, found?.presence.title ?? "Финал", choice.reply, this.round);
+        this.addMemory(s.clientId, {
+          id: `enc:${prop.presenceId}:${prop.choiceId}:group`,
+          title: found?.presence.title ?? "Финал",
+          body: choice.reply,
+          source: "Групповой финал",
+        });
+      }
+    } else if (prop.source === "item" && prop.itemId && prop.useOnId) {
+      const item = (this.itemsOf.get(actor) ?? []).find((i) => i.id === prop.itemId);
+      const use = item?.useOn?.find((u) => u.id === prop.useOnId);
+      if (item && use) {
+        this.applyContentEffects(actor, {
+          setFlags: use.setFlags,
+          clearFlags: use.clearFlags,
+          addCounters: use.addCounters,
+          setCounters: use.setCounters,
+          grantClue: use.grantClue,
+          grantItem: use.grantItem,
+          grantState: use.grantState,
+          clearStateId: use.clearStateId,
+          setNpcAttitude: use.setNpcAttitude,
+          moveNpcTo: use.moveNpcTo,
+          unlockLocationId: use.unlockLocationId,
+        });
+        if (use.consume || item.consumable) {
+          this.itemsOf.set(
+            actor,
+            (this.itemsOf.get(actor) ?? []).filter((i) => i.id !== prop.itemId),
+          );
+        }
+        for (const s of this.players()) {
+          this.pushPopup(s.clientId, use.outcomeTitle, use.outcomeBody, this.round);
+        }
+      }
+    }
+    this.finaleProposal = null;
+    delete this.flags[`finale_solo_pending:${prop.choiceId}`];
+    delete this.flags[`finale_solo_confirm:${prop.choiceId}`];
+    this.pendingEncounter.clear();
+  }
+
+  private resolveBandage(clientId: string) {
+    const bag = this.statesOf.get(clientId) ?? [];
+    const wound = bag.find((s) => s.kind === "wounded" || s.id === "wounded");
+    if (!wound) return { ok: false as const, error: "Вы не ранены" };
+    this.clearStatus(clientId, wound.id);
+    this.clearStatus(clientId, undefined, "wounded");
+    this.pushPopup(
+      clientId,
+      "Перевязка",
+      "Вы туго стягиваете бинт. Хромать можно снова — хотя плечо ноет.",
+      this.round,
+    );
+    this.lastResultOf.set(clientId, "Раны перевязаны.");
+    return { ok: true as const };
+  }
+
+  private finaleProposalView(clientId: string): FinaleProposalView | null {
+    const prop = this.finaleProposal;
+    if (!prop || this.gameEnded) return null;
+    const present = this.players().filter(
+      (s) => this.locationOf.get(s.clientId) === prop.locationId && !this.isEliminated(s.clientId),
+    );
+    const presentIds = new Set(present.map((s) => s.clientId));
+    const proposer = this.seats.find((s) => s.clientId === prop.proposedBy);
+    const roundsLeft = Math.max(0, prop.deadlineRound - this.round + 1);
+    return {
+      presenceId: prop.presenceId,
+      choiceId: prop.choiceId,
+      label: prop.label,
+      consequence: prop.consequence,
+      proposedByName: proposer?.displayName ?? "Игрок",
+      locationName: locationName(this.graph, prop.locationId),
+      secondsLeft: null,
+      presentNames: present.map((s) => {
+        const ch = s.characterId ? this.charById(s.characterId) : null;
+        return ch?.givenName || s.displayName;
+      }),
+      votes: this.players().map((s) => {
+        const ch = s.characterId ? this.charById(s.characterId) : null;
+        return {
+          name: ch?.givenName || s.displayName,
+          vote: prop.votes.get(s.clientId) ?? null,
+          here: presentIds.has(s.clientId),
+        };
+      }),
+      myVote: prop.votes.get(clientId) ?? null,
+      canVote: presentIds.has(clientId),
+    };
+  }
+
   openBoard(clientId: string) {
     const loc = this.locationOf.get(clientId);
     if (!loc) return { ok: false as const, error: "Вы нигде" };
+    this.flags.board_ever_opened = true;
     let board = this.boards.get(loc);
     if (!board) {
       board = { locationId: loc, active: true, participantIds: new Set(), clues: [], log: [] };
@@ -1626,6 +2001,18 @@ export class TurnEngine {
           error: "Действие недоступно: нужный человек не в этой локации",
         };
     }
+    if (this.endingTriggerFlags(use.setFlags).length) {
+      return this.beginFinaleProposal(clientId, {
+        presenceId: `__item:${itemId}`,
+        choiceId: useOnId,
+        locationId: loc ?? "",
+        label: use.label,
+        consequence: use.outcomeBody,
+        source: "item",
+        itemId,
+        useOnId,
+      });
+    }
     this.applyContentEffects(clientId, {
       setFlags: use.setFlags,
       clearFlags: use.clearFlags,
@@ -1673,6 +2060,11 @@ export class TurnEngine {
     const pending = this.pendingEncounter.get(clientId);
     if (!pending || pending.presenceId !== presenceId)
       return { ok: false as const, error: "Нет встречи" };
+    const locked = pending.choices.find((c) => c.id === choiceId)?.locked;
+    if (locked) {
+      const hint = pending.choices.find((c) => c.id === choiceId)?.lockHint;
+      return { ok: false as const, error: hint || "Этот выбор пока закрыт" };
+    }
     const found = this.findPresence(presenceId);
     const presence = found?.presence;
     // Built-in flee when author left no open choices, or player picks __flee.
@@ -1704,6 +2096,19 @@ export class TurnEngine {
       if (!(this.itemsOf.get(clientId) ?? []).some((i) => i.id === choice.requiresItemId))
         return { ok: false as const, error: "Нужен подходящий предмет" };
     }
+
+    if (this.endingTriggerFlags(choice.setFlags).length) {
+      this.pendingEncounter.delete(clientId);
+      return this.beginFinaleProposal(clientId, {
+        presenceId,
+        choiceId,
+        locationId: found?.locationId ?? this.locationOf.get(clientId) ?? "",
+        label: choice.label,
+        consequence: choice.reply,
+        source: "encounter",
+      });
+    }
+
     this.applyContentEffects(clientId, choice);
     if (choice.consumeItem && choice.requiresItemId) {
       this.itemsOf.set(
@@ -1720,6 +2125,11 @@ export class TurnEngine {
       source: "Встреча",
     });
     this.lastResultOf.set(clientId, choice.reply);
+
+    // After neutralizing Crane (or pointing next steps), refresh chamber choices for everyone here.
+    if (found?.locationId && (choice.setFlags?.includes("crane_neutralized") || choiceId.startsWith("point_"))) {
+      this.refreshEncounterForLocation(found.locationId, presenceId);
+    }
     return { ok: true as const };
   }
 
@@ -2166,26 +2576,9 @@ export class TurnEngine {
       if (p.once !== false && seen.has(p.id)) continue;
       if (p.choices?.length || p.trigger === "choice") {
         seen.add(p.id);
-        const openChoices =
-          p.choices?.filter((c) => gateOpen(c, this.flags, ctx)).map((c) => ({
-            id: c.id,
-            label: c.label,
-          })) ?? [];
-        // Always offer a way out so encounters never dead-end.
-        if (!openChoices.some((c) => c.id === "__flee")) {
-          openChoices.push({ id: "__flee", label: "Отойти" });
-        }
-        const blockedHint =
-          openChoices.length === 1 && openChoices[0]?.id === "__flee"
-            ? " Сейчас нет подходящего действия — отойдите или вернитесь с нужным предметом / ролью."
-            : "";
-        this.pendingEncounter.set(clientId, {
-          presenceId: p.id,
-          title: p.title,
-          body: p.body + blockedHint,
-          choices: openChoices,
-        });
-        this.pushPopup(clientId, p.title, p.body + blockedHint, this.round, undefined, "encounter");
+        this.setPendingEncounterFromPresence(clientId, p);
+        const view = this.pendingEncounter.get(clientId)!;
+        this.pushPopup(clientId, p.title, view.body, this.round, undefined, "encounter");
         continue;
       }
       seen.add(p.id);
@@ -2237,16 +2630,58 @@ export class TurnEngine {
     const opts: ActionOption[] = [
       { id: "wait", intent: { type: "wait" }, label: "Ничего не делать" },
     ];
+    if (this.finaleProposal) {
+      const view = this.finaleProposalView(clientId);
+      if (view?.canVote) {
+        const confirmLabel =
+          view.presentNames.length <= 1
+            ? "Подтвердить за группу"
+            : "Голос · за финал";
+        opts.push({
+          id: "finale_vote:aye",
+          intent: { type: "finale_vote", vote: "aye" },
+          label: confirmLabel,
+        });
+        opts.push({
+          id: "finale_vote:nay",
+          intent: { type: "finale_vote", vote: "nay" },
+          label: "Голос · против",
+        });
+        opts.push({
+          id: "finale_vote:betray",
+          intent: { type: "finale_vote", vote: "betray" },
+          label: "Голос · предать / личный отказ",
+          detail: "Сорвать общий план ради своей цели на Деле.",
+        });
+      }
+      // While a finale vote is open, people elsewhere can still move in.
+      if (view && !view.canVote) {
+        // fall through to normal move actions below
+      } else if (view?.canVote) {
+        opts.push({ id: "wait", intent: { type: "wait" }, label: "Ничего не делать" });
+        return opts;
+      }
+    }
+    if ((this.statesOf.get(clientId) ?? []).some((s) => s.kind === "wounded" || s.id === "wounded")) {
+      opts.push({
+        id: "bandage",
+        intent: { type: "bandage" },
+        label: "Перевязать раны",
+        detail: WOUND_CURE_HINT,
+      });
+    }
     const pending = this.pendingEncounter.get(clientId);
-    if (pending) {
+    if (pending && !this.finaleProposal) {
       for (const c of pending.choices) {
+        if (c.locked) continue;
         opts.push({
           id: `encounter:${pending.presenceId}:${c.id}`,
           intent: { type: "encounter" as const, presenceId: pending.presenceId, choiceId: c.id },
           label: `Встреча: ${c.label}`,
         });
       }
-      // Encounter must be resolved before leaving or taking other round actions.
+      // Encounter must be resolved before leaving or taking other round actions
+      // (bandage remains available as a free action above).
       return opts;
     }
     for (const e of availableExits(this.graph, loc, this.flags, ctx)) {
@@ -2595,6 +3030,10 @@ export class TurnEngine {
         this.gameEnded || this.endingByClient.has(clientId)
           ? null
           : this.pendingEncounter.get(clientId) ?? null,
+      finaleProposal:
+        this.gameEnded || this.endingByClient.has(clientId)
+          ? null
+          : this.finaleProposalView(clientId),
       eliminated: this.isEliminated(clientId),
       canSkip: clientId === this.hostClientId,
       deductionBoard: this.deductionBoardFor(clientId),

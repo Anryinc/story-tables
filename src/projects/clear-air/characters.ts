@@ -72,6 +72,7 @@ export const characters: ScenarioCharacter[] = [
       failBody:
         "Не хватило либо вашего ключевого вывода на Доске (Крейн/Мерроу), либо закрытого долга — либо статью похоронили. Один вывод без свободы от расписки не спасает полосу.",
       when: {
+        presentedAnyBySelf: true,
         requiresAnyFlags: ["arthur_debt_cleared", "press_clean_truth"],
         hideIfFlag: "press_buried",
       },

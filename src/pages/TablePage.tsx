@@ -57,6 +57,15 @@ export function TablePage() {
     if (projectId) sessionStorage.setItem("story-tables.project", projectId);
   }, [projectId]);
 
+  // Clear sticky lobby start error once enough roles are claimed.
+  useEffect(() => {
+    if (!room || room.status !== "lobby") return;
+    const min = pack?.playersMin ?? 2;
+    if (room.takenCharacterIds.length >= min && err?.includes("минимум")) {
+      setErr(null);
+    }
+  }, [room?.status, room?.takenCharacterIds.length, pack?.playersMin, err]);
+
   useEffect(() => {
     if (!pack || !code) return;
 

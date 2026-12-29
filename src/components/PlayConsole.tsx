@@ -48,6 +48,8 @@ function intentLabel(intent: ActionIntent, actions: { intent: ActionIntent; labe
   if (intent.type === "ability") return "способность";
   if (intent.type === "give") return "передача";
   if (intent.type === "use_item") return "предмет";
+  if (intent.type === "bandage") return "перевязка";
+  if (intent.type === "finale_vote") return "голос финала";
   if (intent.type === "encounter") return "встреча";
   if (intent.type === "wait") return "ожидание";
   return "ход";
@@ -115,7 +117,16 @@ export function PlayConsole({
   }, [room.status, room.projectId, room.myPopups?.length]);
 
   useEffect(() => {
-    if (room.status === "ended" || room.ending) setNpc(null);
+    if (room.status === "ended" || room.ending) {
+      setNpc(null);
+      setPerson(null);
+      setChat([]);
+      setAwaiting(false);
+      setShareId(null);
+      setAim(null);
+      setGiveId(null);
+      setUseItemId(null);
+    }
   }, [room.status, room.ending]);
 
   const finishOnboard = () => {
@@ -132,6 +143,7 @@ export function PlayConsole({
     (a) => a.intent.type === "move" || a.intent.type === "wait",
   );
   const powers = room.availableActions.filter((a) => a.intent.type === "ability");
+  const bandage = room.availableActions.find((a) => a.intent.type === "bandage");
 
   const travel = moves.filter((a) => a.intent.type === "move");
   const hold = moves.find((a) => a.intent.type === "wait");
@@ -217,10 +229,70 @@ export function PlayConsole({
         </article>
       ) : null}
 
-      {room.pendingEncounter && !room.myIntent && room.status !== "ended" && !room.ending ? (
-        <article className="card" style={{ marginBottom: 12, borderColor: /финал/i.test(room.pendingEncounter.choices.map((c) => c.label).join(" ")) ? "var(--brass)" : undefined }}>
+      {room.finaleProposal && room.status !== "ended" && !room.ending ? (
+        <article
+          className="card"
+          style={{ marginBottom: 12, borderColor: "var(--brass)", background: "linear-gradient(160deg, #2a2218, #14110e)" }}
+        >
+          <p className="brass" style={{ fontSize: 11, margin: 0 }}>Групповой финал</p>
+          <h2 style={{ color: "var(--paper)", fontSize: 18, margin: "4px 0" }}>{room.finaleProposal.label}</h2>
+          <p className="muted" style={{ fontSize: 14 }}>{room.finaleProposal.consequence}</p>
+          <p className="faint" style={{ fontSize: 12, marginTop: 8 }}>
+            Предложил {room.finaleProposal.proposedByName} · {room.finaleProposal.locationName}
+            {room.finaleProposal.presentNames.length
+              ? ` · на месте: ${room.finaleProposal.presentNames.join(", ")}`
+              : ""}
+          </p>
+          <p className="faint" style={{ fontSize: 12 }}>
+            Голоса:{" "}
+            {room.finaleProposal.votes
+              .map((v) => {
+                const mark = v.vote === "aye" ? "за" : v.vote === "nay" ? "против" : v.vote === "betray" ? "отказ" : "—";
+                return `${v.name}${v.here ? "" : " (не здесь)"}: ${mark}`;
+              })
+              .join(" · ")}
+          </p>
+          {room.finaleProposal.canVote ? (
+            <div style={{ display: "grid", gap: 8, marginTop: 10 }}>
+              <button
+                type="button"
+                className="btn btn-primary"
+                style={{ height: "auto", padding: 12 }}
+                onClick={() => onIntent({ type: "finale_vote", vote: "aye" })}
+              >
+                {room.finaleProposal.presentNames.length <= 1
+                  ? "Подтвердить за группу"
+                  : "Голос · за"}
+              </button>
+              <button
+                type="button"
+                className="btn"
+                style={{ height: "auto", padding: 12 }}
+                onClick={() => onIntent({ type: "finale_vote", vote: "nay" })}
+              >
+                Голос · против
+              </button>
+              <button
+                type="button"
+                className="btn"
+                style={{ height: "auto", padding: 12 }}
+                onClick={() => onIntent({ type: "finale_vote", vote: "betray" })}
+              >
+                Предать / личный отказ
+              </button>
+            </div>
+          ) : (
+            <p className="muted" style={{ fontSize: 13, marginTop: 8 }}>
+              Вас нет на месте решения — успейте подойти в «{room.finaleProposal.locationName}», пока идёт голосование.
+            </p>
+          )}
+        </article>
+      ) : null}
+
+      {room.pendingEncounter && !room.myIntent && room.status !== "ended" && !room.ending && !room.finaleProposal ? (
+        <article className="card" style={{ marginBottom: 12, borderColor: /финал|попытка/i.test(room.pendingEncounter.choices.map((c) => c.label).join(" ")) ? "var(--brass)" : undefined }}>
           <p className="brass" style={{ fontSize: 11, margin: 0 }}>
-            {room.pendingEncounter.choices.some((c) => /финал/i.test(c.label)) ? "Встреча · выбор финала" : "Встреча"}
+            {room.pendingEncounter.choices.some((c) => /финал|попытка/i.test(c.label)) ? "Встреча · выбор финала" : "Встреча"}
           </p>
           <h2 style={{ color: "var(--paper)", fontSize: 18, margin: "4px 0" }}>{room.pendingEncounter.title}</h2>
           <p className="muted" style={{ fontSize: 14 }}>{room.pendingEncounter.body}</p>
@@ -230,7 +302,14 @@ export function PlayConsole({
                 key={c.id}
                 type="button"
                 className={/финал/i.test(c.label) ? "btn btn-primary" : "btn"}
-                style={{ height: "auto", padding: 12, textAlign: "left" }}
+                style={{
+                  height: "auto",
+                  padding: 12,
+                  textAlign: "left",
+                  opacity: c.locked ? 0.55 : 1,
+                }}
+                disabled={Boolean(c.locked)}
+                title={c.lockHint || c.availabilityHint || undefined}
                 onClick={() =>
                   onIntent({
                     type: "encounter",
@@ -239,7 +318,16 @@ export function PlayConsole({
                   })
                 }
               >
-                {c.label}
+                <span style={{ display: "block" }}>{c.label}</span>
+                {c.locked && c.lockHint ? (
+                  <span className="faint" style={{ display: "block", fontSize: 11, marginTop: 4 }}>
+                    {c.lockHint}
+                  </span>
+                ) : c.availabilityHint ? (
+                  <span className="faint" style={{ display: "block", fontSize: 11, marginTop: 4 }}>
+                    {c.availabilityHint}
+                  </span>
+                ) : null}
               </button>
             ))}
           </div>
@@ -374,6 +462,21 @@ export function PlayConsole({
             </div>
           ) : (
             <div style={{ display: "grid", gap: 8 }}>
+              {bandage ? (
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  style={{ height: "auto", padding: 12, textAlign: "left" }}
+                  onClick={() => onIntent(bandage.intent)}
+                >
+                  {bandage.label}
+                  {bandage.detail ? (
+                    <span className="faint" style={{ display: "block", fontSize: 11, marginTop: 4 }}>
+                      {bandage.detail}
+                    </span>
+                  ) : null}
+                </button>
+              ) : null}
               {travel.map((a) => (
                 <button
                   key={a.id}
@@ -1072,6 +1175,23 @@ export function PlayConsole({
                   {s.untilRound ? ` · до хода ${s.untilRound}` : ""}
                 </p>
                 <p className="muted" style={{ fontSize: 14 }}>{s.body || "—"}</p>
+                {s.kind === "wounded" || s.id === "wounded" ? (
+                  <>
+                    <p className="faint" style={{ fontSize: 11, margin: "6px 0 0" }}>
+                      Снять: «Перевязать раны», шкафчик в заводском лазарете, перевязка у Бёрка, либо дождаться срока выше.
+                    </p>
+                    {bandage && !room.myIntent && !room.eliminated && room.status !== "ended" && !room.ending ? (
+                      <button
+                        type="button"
+                        className="btn"
+                        style={{ marginTop: 8, height: "auto", padding: 10 }}
+                        onClick={() => onIntent(bandage.intent)}
+                      >
+                        {bandage.label}
+                      </button>
+                    ) : null}
+                  </>
+                ) : null}
               </article>
             ))
           )}

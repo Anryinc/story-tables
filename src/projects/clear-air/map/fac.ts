@@ -145,6 +145,7 @@ export const fac: Part = {
         sceneObjects: [
       pinInspect("pin_clue_main_infirmary_transfers", "ins_clue_main_infirmary_transfers", "Журнал переводов заводского лазарета", 18, 72),
       pinInspect("pin_clue_false2_burn_report", "ins_clue_false2_burn_report", "Справка о химическом ожоге Билла Тёрнера", 48, 72),
+      pinInspect("pin_fac_infirmary_heal", "ins_fac_infirmary_heal", "Шкафчик с перевязкой", 78, 62),
         ],
       },
       250,
@@ -228,6 +229,13 @@ export const fac: Part = {
         setFlags: ["infirmary_transfers_found"],
       },
     ),
+    node("ins_fac_infirmary_heal", "inspect", {
+      title: "Шкафчик с перевязкой",
+      inspectLabel: "Перевязать раны в лазарете",
+      inspectResult: "Вы стягиваете бинт. Хромать можно снова.",
+      clearStateId: "wounded",
+      once: false,
+    }),
     node(
       "ins_clue_side1_empty_tube",
       "inspect",
@@ -483,6 +491,7 @@ export const fac: Part = {
     exit("fac_infirmary", "fac_locker_room", "Ночная раздевалка рабочих", {}),
     place("fac_infirmary", "ins_clue_main_infirmary_transfers"),
     place("fac_infirmary", "ins_clue_false2_burn_report"),
+    place("fac_infirmary", "ins_fac_infirmary_heal"),
     place("fac_weiss_office", "item_lily_blueprint_any"),
     place("fac_gates", "ins_fac_gates_pass"),
     place("fac_accounting", "ins_fac_accounting_safe"),

@@ -161,8 +161,20 @@ const personal: EndingPerPlayer[] = [
   {
     id: "po_guy_price_silence",
     characterId: "char_guy",
+    title: "Семья под договором",
+    body: "Клара жива и Мур не сдан — но хор остался под трубами. Вы спасли своих ценой чужого покоя города.",
+    when: {
+      endingId: "end_deal_with_silence",
+      requiresFlag: "ded_moore_cleared",
+      hideIfFlag: "false_union_accused",
+      requiresCounters: [{ id: "cnt_clara_rescued_workers", gte: 5 }],
+    },
+  },
+  {
+    id: "po_guy_silence_partial",
+    characterId: "char_guy",
     title: "Руины вместо пения",
-    body: "Сестра вернулась, но под трубами всё ещё тянет четырьмя нотами. Это не тот мир, который вы обещали.",
+    body: "Сестра рядом, но район всё ещё слышит четыре ноты. Мур остался под ударом — или вы не успели вывести всех.",
     when: {
       endingId: "end_deal_with_silence",
       requiresCounters: [{ id: "cnt_clara_rescued_workers", gte: 5 }],

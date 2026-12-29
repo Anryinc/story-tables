@@ -11,6 +11,8 @@ export type ActionIntent =
   | { type: "give"; itemId: string; toClientId: string }
   | { type: "use_item"; itemId: string; useOnId: string; targetId?: string }
   | { type: "encounter"; presenceId: string; choiceId: string }
+  | { type: "finale_vote"; vote: "aye" | "nay" | "betray" }
+  | { type: "bandage" }
   | { type: "board_open" }
   | { type: "board_join" }
   | { type: "board_place"; clueId: string }
@@ -214,7 +216,31 @@ export type EncounterView = {
   presenceId: string;
   title: string;
   body: string;
-  choices: { id: string; label: string }[];
+  choices: {
+    id: string;
+    label: string;
+    /** Why this button appears for you (gated choices). */
+    availabilityHint?: string;
+    /** Present when the choice exists but you lack the gate — shown disabled. */
+    locked?: boolean;
+    lockHint?: string;
+  }[];
+};
+
+/** Group confirmation for a chamber/finale decision that would end the game. */
+export type FinaleProposalView = {
+  presenceId: string;
+  choiceId: string;
+  label: string;
+  consequence: string;
+  proposedByName: string;
+  locationName: string;
+  /** Seconds left before auto-resolve with current ayes (null = wait for all present). */
+  secondsLeft: number | null;
+  presentNames: string[];
+  votes: { name: string; vote: "aye" | "nay" | "betray" | null; here: boolean }[];
+  myVote: "aye" | "nay" | "betray" | null;
+  canVote: boolean;
 };
 
 export type MapLocationView = {
@@ -342,6 +368,8 @@ export type TurnSnapshot = {
   ending?: EndingView | null;
   /** Pending entity encounter requiring a choice. */
   pendingEncounter?: EncounterView | null;
+  /** Group confirmation for a finale-defining choice. */
+  finaleProposal?: FinaleProposalView | null;
   /** Player is dead/unconscious and skipped in resolveRound. */
   eliminated?: boolean;
   /** Host can skip this seat. */

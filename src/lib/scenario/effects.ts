@@ -287,6 +287,11 @@ export type EncounterChoice = ConditionGate &
     requiresItemId?: string;
     requiresAbilityId?: string;
     consumeItem?: boolean;
+    /**
+     * Soft reason this choice is available (or why it appears locked).
+     * Shown in UI, e.g. «доступно, потому что у вас вывод о хоре».
+     */
+    availabilityHint?: string;
   };
 
 export type NpcAttitudeVariant = {

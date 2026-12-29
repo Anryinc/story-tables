@@ -145,24 +145,56 @@ function moveToward(
   return eng.submitIntent(clientId, move.intent).ok;
 }
 
-function handleEncounter(eng: TurnEngine, clientId: string): boolean {
+function handleFinaleVote(eng: TurnEngine, clientId: string): boolean {
+  const prop = eng.snapshotFor(clientId).finaleProposal;
+  if (!prop?.canVote) return false;
+  return eng.submitIntent(clientId, { type: "finale_vote", vote: "aye" }).ok;
+}
+
+function pickFinaleChoice(
+  open: { id: string; label: string }[],
+  seed: number,
+  flags: Record<string, boolean>,
+): { id: string; label: string } | undefined {
+  const silence = open.find((c) => /финал.*тишин|сделк.*тишин/i.test(c.label));
+  const seal = open.find((c) => /финал.*саркофаг|запечат/i.test(c.label));
+  const mi9 = open.find((c) => /финал.*сигнал|гриву/i.test(c.label));
+  const fight = open.find((c) => /попытка.*бой|финал.*бой/i.test(c.label));
+  const breakCrane = open.find((c) => /попытка.*сломить|сломить.*крейн/i.test(c.label));
+  const blastHint = open.find((c) => /подорвать|насосн/i.test(c.label));
+  const mode = seed % 3;
+  if (mode === 0) return silence ?? seal ?? mi9 ?? fight ?? open[0];
+  // Fight then seal/silence — still a non-fallback if silence closes after Crane falls.
+  if (mode === 1) {
+    if (flags.crane_neutralized) return seal ?? silence ?? mi9 ?? open[0];
+    return breakCrane ?? fight ?? silence ?? open[0];
+  }
+  // Blast-oriented: avoid sealing the deal in chamber; leave for pump if possible.
+  if (flags.end_trigger_blast) return silence;
+  return blastHint ?? (flags.crane_neutralized ? silence : fight) ?? mi9 ?? silence ?? open[0];
+}
+
+function handleEncounter(eng: TurnEngine, clientId: string, seed = 0): boolean {
+  if (handleFinaleVote(eng, clientId)) return true;
   const enc = eng.snapshotFor(clientId).pendingEncounter;
   if (!enc) return false;
-  // Prefer finale, then chamber bypass past the collector guardian, then any non-flee.
+  const flags = (eng as unknown as { flags: Record<string, boolean> }).flags;
+  const open = enc.choices.filter((c) => !c.locked);
   const pick =
-    enc.choices.find((c) => /финал.*тишин|сделк.*тишин/i.test(c.label)) ??
-    enc.choices.find((c) => /финал/i.test(c.label) && !/скоб/i.test(c.label)) ??
-    enc.choices.find((c) => /затоплен|камер/i.test(c.label)) ??
-    enc.choices.find((c) => /бой|сломить|сигнал/i.test(c.label)) ??
-    enc.choices.find((c) => c.id !== "__flee" && c.id !== "alone") ??
-    enc.choices.find((c) => c.id !== "__flee") ??
-    enc.choices[0];
+    pickFinaleChoice(open, seed, flags) ??
+    open.find((c) => /затоплен|камер/i.test(c.label)) ??
+    open.find((c) => c.id !== "__flee" && c.id !== "alone") ??
+    open.find((c) => c.id !== "__flee") ??
+    open[0];
   if (!pick) return false;
-  return eng.submitIntent(clientId, {
+  const ok = eng.submitIntent(clientId, {
     type: "encounter",
     presenceId: enc.presenceId,
     choiceId: pick.id,
   }).ok;
+  // Group finale needs a confirm vote (solo double-aye or party quorum).
+  if (ok) handleFinaleVote(eng, clientId);
+  return ok;
 }
 
 function tryItemUse(eng: TurnEngine, clientId: string) {
@@ -190,7 +222,7 @@ function readerTurn(
   for (const id of ids) {
     if (eng.snapshotFor(host).phase === "ended") return;
     // Finale encounter first — visible «Финал ·» choices
-    if (handleEncounter(eng, id)) {
+    if (handleEncounter(eng, id, seed)) {
       // Still need a round intent if encounter was free
       if (!eng.snapshotFor(id).myIntent) eng.submitIntent(id, { type: "wait" });
       continue;
@@ -198,17 +230,41 @@ function readerTurn(
     tryItemUse(eng, id);
     if (eng.snapshotFor(id).myIntent) continue;
 
+    if (seed % 3 === 2) {
+      const at = eng.snapshotFor(id);
+      if (at.myLocationId === "riv_pump_station") {
+        const blast = (at.availableActions ?? []).find(
+          (a) => a.intent.type === "inspect" && /подорв/i.test(a.label),
+        );
+        if (blast && blast.intent.type === "inspect") {
+          eng.explore(id, { type: "inspect", targetId: blast.intent.targetId });
+          if (eng.snapshotFor(host).phase === "ended") return;
+        }
+      }
+    }
+
     const hint = latestHintText(eng, id);
     const targets = parseRouteTargets(hint, compiled);
+    const preferBlast = seed % 3 === 2;
     const prefer = criticalOpen
-      ? [
-          "und_resonator_chamber",
-          "und_fourth_gallery",
-          "und_flooded_tunnel",
-          "und_old_collector",
-          "und_sewer_entry",
-          "riv_pump_station",
-        ]
+      ? preferBlast
+        ? [
+            "riv_pump_station",
+            "und_resonator_chamber",
+            "und_fourth_gallery",
+            "und_flooded_tunnel",
+            "und_old_collector",
+            "und_sewer_entry",
+          ]
+        : [
+            "und_resonator_chamber",
+            "exp_vent_tower",
+            "und_fourth_gallery",
+            "und_flooded_tunnel",
+            "und_old_collector",
+            "und_sewer_entry",
+            "riv_pump_station",
+          ]
       : ["riv_pump_station", "east_union_hall", "fac_gates"];
     const ordered = [...prefer, ...targets.filter((t) => !prefer.includes(t))];
     let moved = false;
@@ -225,10 +281,22 @@ function readerTurn(
         const pin = snap.myScene.find((p) => p.presenceId);
         if (pin?.presenceId) {
           eng.openEncounter(id, pin.presenceId);
-          if (handleEncounter(eng, id)) {
+          if (handleEncounter(eng, id, seed)) {
             if (!eng.snapshotFor(id).myIntent) eng.submitIntent(id, { type: "wait" });
             continue;
           }
+        }
+      }
+      // Blast route: free inspect of pump boiler when present
+      if (preferBlast && snap.myLocationId === "riv_pump_station") {
+        const blast = (snap.availableActions ?? []).find(
+          (a) => a.intent.type === "inspect" && /подорв/i.test(a.label),
+        );
+        if (blast && blast.intent.type === "inspect") {
+          eng.explore(id, { type: "inspect", targetId: blast.intent.targetId });
+          if (eng.snapshotFor(host).phase === "ended") return;
+          if (!eng.snapshotFor(id).myIntent) eng.submitIntent(id, { type: "wait" });
+          continue;
         }
       }
       const exits = (snap.availableActions ?? []).filter((a) => a.intent.type === "move");
@@ -254,6 +322,8 @@ function endingId(eng: TurnEngine, host: string): string | null {
 console.log("reader-policy ending rate…");
 let wins = 0;
 const outcomes: string[] = [];
+const dist = new Map<string, number>();
+const personalHits = new Map<string, { ok: number; total: number }>();
 
 for (let seed = 0; seed < SEEDS; seed += 1) {
   const { eng, host, compiled, ids } = makeEngine(seed);
@@ -281,16 +351,42 @@ for (let seed = 0; seed < SEEDS; seed += 1) {
   const round = eng.snapshotFor(host).round;
   const ok = end !== "end_common_choir" && end !== "none";
   if (ok) wins += 1;
+  dist.set(end, (dist.get(end) ?? 0) + 1);
   outcomes.push(`seed${seed}: ${end} @R${round}`);
+  for (const id of ids) {
+    const snap = eng.snapshotFor(id);
+    const ch = snap.myCharacterId ?? id;
+    const title = snap.ending?.personal?.title ?? "";
+    const row = personalHits.get(ch) ?? { ok: 0, total: 0 };
+    row.total += 1;
+    if (
+      title &&
+      !/не уберёг|безнаказанность|в долгах|сломанн|предатель|пристальный|раскрытый|руины/i.test(title)
+    ) {
+      row.ok += 1;
+    }
+    personalHits.set(ch, row);
+  }
   console.log(`  seed ${seed}: ${end} round=${round} ${ok ? "WIN" : "fallback"}`);
 }
 
 const rate = wins / SEEDS;
 console.log(`READER_POLICY non_fallback_rate=${wins}/${SEEDS} (${(rate * 100).toFixed(0)}%)`);
+console.log("READER_POLICY ending_distribution:");
+for (const [k, v] of [...dist.entries()].sort((a, b) => b[1] - a[1])) {
+  console.log(`  ${k}: ${v}/${SEEDS}`);
+}
+console.log("READER_POLICY personal_success_by_role:");
+for (const [ch, row] of personalHits) {
+  console.log(`  ${ch}: ${row.ok}/${row.total}`);
+}
 for (const o of outcomes) console.log(`  ${o}`);
 
 if (rate < 0.5) {
   console.error(`FAIL reader policy rate ${rate} < 0.5`);
   process.exit(1);
+}
+if (dist.size < 2 && rate >= 0.5) {
+  console.warn("WARN reader policy: non-fallback but single ending id — still accepted if rate ok");
 }
 console.log("reader-policy: ok");
