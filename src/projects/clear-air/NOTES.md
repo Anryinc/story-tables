@@ -17,7 +17,7 @@ Only these engine edits were required. Cadmon, Cherwood and Third Bell data were
 - `useOn.targetId` is not enforced for every target kind. Uses that must happen in one room also set a flag that later content checks.
 - The journal’s dangerous carry is tracked by the engine counter `item_held:item_crane_journal` (`trackHeldRounds` / `onHeldRounds` at 4 rounds), not by a separate bible counter `cnt_crane_journal_rounds`.
 - There is no twentieth item that is a Weiss-office key. The office opens at round 6 via Holt’s visit (`ev_r06_boiler_awakens` / `weiss_office_open`), and Krome’s confession also sets `unlock_fac_weiss_office`.
-- Launch dates in the clue documents disagree (14 / 15 / 16 August). Document texts are copied as written; the dates were not normalised.
+- Launch is normalised to 15 August 1348 20:00 (day 2 per bible timeline starting 14 Aug 08:00).
 - `npc_crane` attitude `revealed_underground` was never assigned a trigger in the NPC sheet. Events set it on exposure or at round 16, and the clinic confrontation also moves her underground.
 - `krome_flipped` is a flag. The fire and flee events hide on that flag. The flipped attitude is set from the same talk.
 - If Crane is exposed before round 7, `ev_r07_crane_moves_clinic` would be skipped. `ev_r07_fallback_if_exposed` still opens the ward from round 7.

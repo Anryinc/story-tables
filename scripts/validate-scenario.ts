@@ -10,11 +10,185 @@
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { compileScenario } from "@/lib/scenario/compile";
-import type { ScenarioDocument } from "@/lib/scenario/types";
+import type { ScenarioDocument, ScenarioNode, ScenarioTalkOption } from "@/lib/scenario/types";
+import type { GrantClueSpec, GrantItemSpec } from "@/lib/scenario/effects";
 import { listBundledScenarios } from "@/projects/bundled";
 import { engineCapabilitiesFixture } from "@/projects/_fixtures/engine-capabilities";
 
 type Issue = { level: "error" | "warn"; msg: string };
+
+const ID_TOKEN = /\b(clue|ded|npc|ev|cnt|item|loc|flag)_[a-z0-9_]+/;
+const PERCEPTION_TAG = /\[[^\]]+\([^)]+\)\]/;
+const AUTHOR_PAREN_STEM =
+  /ловушк|приманк|подсказк|опровергает|связывает|Намеренно|Выглядит безупречно|Удобная полуправда/i;
+const AUTHOR_PAREN = /\*\([^)]*\)\*|\([^)]*\)!?/g;
+const FILLER_REPLY = "Собеседник кивает и возвращается к своему делу.";
+
+function isClearAirDoc(doc: ScenarioDocument): boolean {
+  const id = doc.manifest?.id ?? "";
+  const title = doc.manifest?.title ?? "";
+  return id === "clear-air" || /clear-air/i.test(id) || /clear-air/i.test(title);
+}
+
+function lintPlayerText(text: string | undefined, where: string, issues: Issue[]) {
+  if (!text) return;
+  const idHit = text.match(ID_TOKEN);
+  if (idHit) {
+    issues.push({ level: "error", msg: `${where}: player text contains id-like token "${idHit[0]}"` });
+  }
+  if (text.includes("Игрок:")) {
+    issues.push({ level: "error", msg: `${where}: player text contains "Игрок:"` });
+  }
+  if (text.includes("Если есть")) {
+    issues.push({ level: "error", msg: `${where}: player text contains "Если есть"` });
+  }
+  const perc = text.match(PERCEPTION_TAG);
+  if (perc) {
+    issues.push({ level: "error", msg: `${where}: player text contains perception tag ${perc[0]}` });
+  }
+  if (text.includes(FILLER_REPLY)) {
+    issues.push({ level: "error", msg: `${where}: player text contains filler "${FILLER_REPLY}"` });
+  }
+  for (const paren of text.match(AUTHOR_PAREN) ?? []) {
+    if (AUTHOR_PAREN_STEM.test(paren)) {
+      issues.push({
+        level: "error",
+        msg: `${where}: player text contains author parenthetical ${paren}`,
+      });
+    }
+  }
+}
+
+function lintGrantClue(clue: GrantClueSpec | undefined, where: string, issues: Issue[]) {
+  if (!clue) return;
+  lintPlayerText(clue.title, `${where}.grantClue.title`, issues);
+  lintPlayerText(clue.body, `${where}.grantClue.body`, issues);
+  lintPlayerText(clue.source, `${where}.grantClue.source`, issues);
+}
+
+function lintGrantItem(item: GrantItemSpec | undefined, where: string, issues: Issue[]) {
+  if (!item) return;
+  lintPlayerText(item.title, `${where}.grantItem.title`, issues);
+  lintPlayerText(item.body, `${where}.grantItem.body`, issues);
+  lintPlayerText(item.inspectText, `${where}.grantItem.inspectText`, issues);
+  for (const use of item.useOn ?? []) {
+    lintPlayerText(use.label, `${where}.grantItem.useOn.${use.id}.label`, issues);
+    lintPlayerText(use.outcomeTitle, `${where}.grantItem.useOn.${use.id}.outcomeTitle`, issues);
+    lintPlayerText(use.outcomeBody, `${where}.grantItem.useOn.${use.id}.outcomeBody`, issues);
+    lintGrantClue(use.grantClue, `${where}.grantItem.useOn.${use.id}`, issues);
+    lintGrantItem(use.grantItem, `${where}.grantItem.useOn.${use.id}`, issues);
+  }
+  if (item.onHeldRounds) {
+    lintPlayerText(item.onHeldRounds.title, `${where}.grantItem.onHeldRounds.title`, issues);
+    lintPlayerText(item.onHeldRounds.body, `${where}.grantItem.onHeldRounds.body`, issues);
+    lintGrantClue(item.onHeldRounds.grantClue, `${where}.grantItem.onHeldRounds`, issues);
+  }
+}
+
+function lintTalkOptions(opts: ScenarioTalkOption[] | undefined, where: string, issues: Issue[]) {
+  for (const opt of opts ?? []) {
+    lintPlayerText(opt.label, `${where}.${opt.id}.label`, issues);
+    lintPlayerText(opt.reply, `${where}.${opt.id}.reply`, issues);
+    lintGrantClue(opt.grantClue, `${where}.${opt.id}`, issues);
+    lintGrantItem(opt.grantItem, `${where}.${opt.id}`, issues);
+  }
+}
+
+function lintClearAirPlayerText(doc: ScenarioDocument, issues: Issue[]) {
+  if (!isClearAirDoc(doc)) return;
+
+  for (const n of doc.nodes) {
+    lintNodePlayerText(n, issues);
+  }
+
+  for (const c of doc.characters ?? []) {
+    lintPlayerText(c.briefing, `character ${c.id}.briefing`, issues);
+    lintPlayerText(c.blurb, `character ${c.id}.blurb`, issues);
+    for (const mem of c.memories ?? []) {
+      lintPlayerText(mem.title, `character ${c.id}.memory ${mem.id}.title`, issues);
+      lintPlayerText(mem.body, `character ${c.id}.memory ${mem.id}.body`, issues);
+      lintPlayerText(mem.source, `character ${c.id}.memory ${mem.id}.source`, issues);
+    }
+    const secret = c.secretObjective;
+    if (secret) {
+      lintPlayerText(secret.title, `character ${c.id}.secret.title`, issues);
+      lintPlayerText(secret.body, `character ${c.id}.secret.body`, issues);
+      lintPlayerText(secret.successTitle, `character ${c.id}.secret.successTitle`, issues);
+      lintPlayerText(secret.successBody, `character ${c.id}.secret.successBody`, issues);
+      lintPlayerText(secret.failTitle, `character ${c.id}.secret.failTitle`, issues);
+      lintPlayerText(secret.failBody, `character ${c.id}.secret.failBody`, issues);
+    }
+  }
+
+  for (const t of doc.timeline ?? []) {
+    lintPlayerText(t.title, `timeline ${t.id}.title`, issues);
+    lintPlayerText(t.body, `timeline ${t.id}.body`, issues);
+    lintGrantClue(t.grantClue, `timeline ${t.id}`, issues);
+    lintGrantItem(t.grantItem, `timeline ${t.id}`, issues);
+  }
+  for (const e of doc.worldEvents ?? []) {
+    lintPlayerText(e.title, `worldEvent ${e.id}.title`, issues);
+    lintPlayerText(e.body, `worldEvent ${e.id}.body`, issues);
+    lintGrantClue(e.grantClue, `worldEvent ${e.id}`, issues);
+    lintGrantItem(e.grantItem, `worldEvent ${e.id}`, issues);
+  }
+
+  for (const d of doc.deductions ?? []) {
+    lintPlayerText(d.title, `deduction ${d.id}.title`, issues);
+    lintPlayerText(d.result, `deduction ${d.id}.result`, issues);
+    lintPlayerText((d as { description?: string }).description, `deduction ${d.id}.description`, issues);
+    lintPlayerText(d.refutationResult, `deduction ${d.id}.refutationResult`, issues);
+  }
+
+  for (const ending of doc.endings ?? []) {
+    lintPlayerText(ending.title, `ending ${ending.id}.title`, issues);
+    lintPlayerText(ending.body, `ending ${ending.id}.body`, issues);
+    for (const pp of ending.perPlayer ?? []) {
+      lintPlayerText(pp.title, `ending ${ending.id}.perPlayer ${pp.id}.title`, issues);
+      lintPlayerText(pp.body, `ending ${ending.id}.perPlayer ${pp.id}.body`, issues);
+    }
+  }
+}
+
+function lintNodePlayerText(n: ScenarioNode, issues: Issue[]) {
+  const d = n.data;
+  if (n.kind === "location") {
+    lintPlayerText(d.title, `${n.id}.title`, issues);
+    lintPlayerText(d.description, `${n.id}.description`, issues);
+    for (const pin of d.sceneObjects ?? []) {
+      lintPlayerText(pin.label, `${n.id} pin ${pin.id}.label`, issues);
+      lintPlayerText(pin.text, `${n.id} pin ${pin.id}.text`, issues);
+    }
+  }
+  if (n.kind === "npc") {
+    lintPlayerText(d.title, `${n.id}.title`, issues);
+    lintPlayerText(d.npcIntro, `${n.id}.npcIntro`, issues);
+    lintTalkOptions(d.talkOptions, `${n.id}.talkOptions`, issues);
+    for (const [att, view] of Object.entries(d.attitudes ?? {})) {
+      lintPlayerText(view.intro, `${n.id}.attitudes.${att}.intro`, issues);
+      lintTalkOptions(view.talkOptions, `${n.id}.attitudes.${att}.talkOptions`, issues);
+    }
+  }
+  if (n.kind === "inspect" || n.kind === "item") {
+    lintPlayerText(d.title, `${n.id}.title`, issues);
+    lintPlayerText(d.inspectLabel, `${n.id}.inspectLabel`, issues);
+    lintPlayerText(d.inspectResult, `${n.id}.inspectResult`, issues);
+    for (const [i, v] of (d.inspectResultVariants ?? []).entries()) {
+      lintPlayerText(v.result, `${n.id}.inspectResultVariants[${i}].result`, issues);
+    }
+  }
+  if (n.kind === "presence" || n.kind === "event") {
+    lintPlayerText(d.title, `${n.id}.title`, issues);
+    lintPlayerText(d.body, `${n.id}.body`, issues);
+    lintPlayerText(d.description, `${n.id}.description`, issues);
+    for (const choice of d.encounterChoices ?? []) {
+      lintPlayerText(choice.label, `${n.id}.encounter.${choice.id}.label`, issues);
+      lintPlayerText(choice.reply, `${n.id}.encounter.${choice.id}.reply`, issues);
+    }
+  }
+  lintGrantClue(d.grantClue, n.id, issues);
+  lintGrantItem(d.grantItem, n.id, issues);
+}
 
 function validateDoc(doc: ScenarioDocument, root = process.cwd()): Issue[] {
   const issues: Issue[] = [];
@@ -253,6 +427,8 @@ function validateDoc(doc: ScenarioDocument, root = process.cwd()): Issue[] {
   if (!compiled.graph.locations[start]) {
     issues.push({ level: "error", msg: `missing start location ${start}` });
   }
+
+  lintClearAirPlayerText(doc, issues);
 
   return issues;
 }

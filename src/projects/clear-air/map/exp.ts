@@ -30,7 +30,7 @@ export const exp: Part = {
         mapX: 34,
         mapY: 18,
         sceneObjects: [
-      pinNpc("pin_exp_gallery_npc_delacroix_0", "npc_delacroix", "Анри Делакруа (интисский посредник)", 68, 58, {"crop": "half", "scale": 0.92, "anchor": "bottom", "zIndex": 2, "flipX": true}, { minRound: 13, maxRound: 18, url: "/clear-air/npc/npc_delacroix.png" }),
+      pinNpc("pin_exp_gallery_npc_delacroix_0", "npc_delacroix", "Анри Делакруа", 68, 58, {"crop": "half", "scale": 0.92, "anchor": "bottom", "zIndex": 2, "flipX": true}, { minRound: 13, maxRound: 18, url: "/clear-air/npc/npc_delacroix.png" }),
         ],
       },
       70,
@@ -57,7 +57,7 @@ export const exp: Part = {
       "exp_office",
       {
         title: "Контора распорядителей выставки",
-        description: "Карта трубопроводов Бэклунда на стене, списки гостей (`clue_side3_banquet_list`) и запасной `item_tower_key` в ящике распорядителя (доступен даже при аресте Мерроу!).",
+        description: "Карта трубопроводов Бэклунда на стене, списки гостей и запасной ключ от башни в ящике распорядителя.",
         background: "/clear-air/bg/exp_office.jpg",
         district: "Выставочный квартал",
         mapX: 78,
@@ -85,7 +85,7 @@ export const exp: Part = {
         sceneObjects: [
       pinNpc("pin_exp_banquet_npc_merrow_0", "npc_merrow", "Сэр Осберт Мерроу", 50, 56, {"crop": "half", "scale": 0.98, "anchor": "bottom", "zIndex": 2, "flipX": false}, { minRound: 14, maxRound: 19, url: "/clear-air/npc/npc_merrow.png" }),
       pinNpc("pin_exp_banquet_npc_crane_1", "npc_crane", "Доктор Элеонора Крейн", 24, 58, {"crop": "half", "scale": 0.9, "anchor": "bottom", "zIndex": 2, "flipX": false}, { minRound: 14, maxRound: 15, url: "/clear-air/npc/npc_crane_banquet.png" }),
-      pinNpc("pin_exp_banquet_npc_orderly_2", "npc_orderly", "Ганс Мюллер (санитар закрытой палаты)", 78, 56, {"crop": "full", "scale": 0.74, "anchor": "bottom", "zIndex": 1, "flipX": true}, { minRound: 16, maxRound: 16, url: "/clear-air/npc/npc_orderly_waiter.png" }),
+      pinNpc("pin_exp_banquet_npc_orderly_2", "npc_orderly", "Ганс Мюллер", 78, 56, {"crop": "full", "scale": 0.74, "anchor": "bottom", "zIndex": 1, "flipX": true}, { minRound: 16, maxRound: 16, url: "/clear-air/npc/npc_orderly_waiter.png" }),
         ],
       },
       160,
@@ -95,13 +95,13 @@ export const exp: Part = {
       "exp_storage",
       {
         title: "Склад экспонатов и ящиков",
-        description: "Ящики с трафаретом «Хрупкое — Св. Иуда» (`clue_side1_expo_crates`), где спрятан `item_tuning_fork`.",
+        description: "Ящики с трафаретом «Хрупкое — Св. Иуда»; в одном из них спрятан камертон.",
         background: "/clear-air/bg/exp_storage.jpg",
         district: "Выставочный квартал",
         mapX: 34,
         mapY: 46,
         sceneObjects: [
-      pinNpc("pin_exp_storage_npc_dalton_0", "npc_dalton", "Мэри Далтон (журналистка «Бэклундского вестника»)", 64, 64, {"crop": "bust", "scale": 1.05, "anchor": "bottom", "zIndex": 3, "flipX": true}, { url: "/clear-air/npc/npc_dalton.png" }),
+      pinNpc("pin_exp_storage_npc_dalton_0", "npc_dalton", "Мэри Далтон", 64, 64, {"crop": "bust", "scale": 1.05, "anchor": "bottom", "zIndex": 3, "flipX": true}, { url: "/clear-air/npc/npc_dalton.png" }),
       pinInspect("pin_clue_side1_expo_crates", "ins_clue_side1_expo_crates", "Бирки на ящиках «Хрупкое — Св. Иуда»", 18, 72),
       pinInspect("pin_item_tuning_fork", "item_item_tuning_fork", "Ящик Св. Иуды", 42, 58),
         ],
@@ -113,7 +113,7 @@ export const exp: Part = {
       "ins_clue_side1_mi9_watch",
       "inspect",
       {
-        title: "clue_side1_mi9_watch",
+        title: "Условные знаки наблюдения MI9",
         inspectLabel: "Осмотреть: Условные знаки наблюдения MI9",
         inspectResult: CLUES.clue_side1_mi9_watch.body,
         grantClue: CLUES.clue_side1_mi9_watch,
@@ -124,7 +124,7 @@ export const exp: Part = {
       "ins_clue_side1_expo_crates",
       "inspect",
       {
-        title: "clue_side1_expo_crates",
+        title: "Бирки на ящиках «Хрупкое — Св. Иуда»",
         inspectLabel: "Осмотреть: Бирки на ящиках «Хрупкое — Св. Иуда»",
         inspectResult: CLUES.clue_side1_expo_crates.body,
         grantClue: CLUES.clue_side1_expo_crates,
@@ -135,7 +135,7 @@ export const exp: Part = {
       "ins_clue_side3_banquet_list",
       "inspect",
       {
-        title: "clue_side3_banquet_list",
+        title: "Список гостей торжественного запуска в Червуде",
         inspectLabel: "Осмотреть: Список гостей торжественного запуска в Червуде",
         inspectResult: CLUES.clue_side3_banquet_list.body,
         grantClue: CLUES.clue_side3_banquet_list,

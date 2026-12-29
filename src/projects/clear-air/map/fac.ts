@@ -81,7 +81,7 @@ export const fac: Part = {
         mapX: 12,
         mapY: 46,
         sceneObjects: [
-      pinNpc("pin_fac_accounting_npc_krome_0", "npc_krome", "Сайлас Кром (управляющий заводом Мерроу)", 65, 58, {"crop": "bust", "scale": 1.15, "anchor": "bottom", "zIndex": 3, "flipX": true}, { minRound: 1, maxRound: 10, url: "/clear-air/npc/npc_krome.png" }),
+      pinNpc("pin_fac_accounting_npc_krome_0", "npc_krome", "Сайлас Кром", 65, 58, {"crop": "bust", "scale": 1.15, "anchor": "bottom", "zIndex": 3, "flipX": true}, { minRound: 1, maxRound: 10, url: "/clear-air/npc/npc_krome.png" }),
       pinInspect("pin_clue_main_forged_timesheets", "ins_clue_main_forged_timesheets", "Двойные табели ночных смен («Статья Б-4»)", 18, 72),
       pinInspect("pin_clue_main_krome_confession", "ins_clue_main_krome_confession", "Подписанное признание управляющего Сайласа Крома", 48, 72),
       pinInspect("pin_item_pump_key", "item_item_pump_key", "Ключ в ящике", 40, 60),
@@ -96,7 +96,7 @@ export const fac: Part = {
       "fac_weiss_office",
       {
         title: "Кабинет инженера Вайса",
-        description: "Чертёжный стол с латунной линейкой (`item_weiss_ruler`), разбитыми часами (`item_weiss_watch`), коробочкой беруш (`item_weiss_earplugs`) и двойным дном (`item_lily_blueprint`).",
+        description: "Чертёжный стол с латунной линейкой, разбитыми часами, коробочкой беруш и двойным дном.",
         background: "/clear-air/bg/fac_weiss_office.jpg",
         district: "Завод Мерроу",
         mapX: 34,
@@ -137,7 +137,7 @@ export const fac: Part = {
       "fac_infirmary",
       {
         title: "Заводской лазарет",
-        description: "Две железные койки, шкафчик с перевязкой (лечит `wounded`) и регистрационная книга переводов «Статьи Б-4» в Св. Иуду.",
+        description: "Две железные койки, шкафчик с перевязкой, где можно залечить раны, и регистрационная книга переводов «Статьи Б-4» в Св. Иуду.",
         background: "/clear-air/bg/fac_infirmary.jpg",
         district: "Завод Мерроу",
         mapX: 78,
@@ -154,7 +154,7 @@ export const fac: Part = {
       "ins_clue_main_forged_timesheets",
       "inspect",
       {
-        title: "clue_main_forged_timesheets",
+        title: "Двойные табели ночных смен («Статья Б-4»)",
         inspectLabel: "Осмотреть: Двойные табели ночных смен («Статья Б-4»)",
         inspectResult: CLUES.clue_main_forged_timesheets.body,
         grantClue: CLUES.clue_main_forged_timesheets,
@@ -165,7 +165,7 @@ export const fac: Part = {
       "ins_clue_main_krome_confession",
       "inspect",
       {
-        title: "clue_main_krome_confession",
+        title: "Подписанное признание управляющего Сайласа Крома",
         inspectLabel: "Осмотреть: Подписанное признание управляющего Сайласа Крома",
         inspectResult: CLUES.clue_main_krome_confession.body,
         grantClue: CLUES.clue_main_krome_confession,
@@ -176,7 +176,7 @@ export const fac: Part = {
       "ins_clue_main_boiler_wall",
       "inspect",
       {
-        title: "clue_main_boiler_wall",
+        title: "Осмотр свежей кладки и оплавленного жетона в котельной",
         inspectLabel: "Осмотреть: Осмотр свежей кладки и оплавленного жетона в котельной",
         inspectResult: CLUES.clue_main_boiler_wall.body,
         grantClue: CLUES.clue_main_boiler_wall,
@@ -187,7 +187,7 @@ export const fac: Part = {
       "ins_clue_main_acoustic_pipes",
       "inspect",
       {
-        title: "clue_main_acoustic_pipes",
+        title: "Формы отливки труб со спиральной нарезкой",
         inspectLabel: "Осмотреть: Формы отливки труб со спиральной нарезкой",
         inspectResult: CLUES.clue_main_acoustic_pipes.body,
         grantClue: CLUES.clue_main_acoustic_pipes,
@@ -198,7 +198,7 @@ export const fac: Part = {
       "ins_clue_main_lily_initials",
       "inspect",
       {
-        title: "clue_main_lily_initials",
+        title: "Штамп «L.H.» на раннем акустическом чертеже",
         inspectLabel: "Осмотреть: Штамп «L.H.» на раннем акустическом чертеже",
         inspectResult: CLUES.clue_main_lily_initials.body,
         grantClue: CLUES.clue_main_lily_initials,
@@ -209,7 +209,7 @@ export const fac: Part = {
       "ins_clue_main_weiss_ruler_code",
       "inspect",
       {
-        title: "clue_main_weiss_ruler_code",
+        title: "Расшифровка двойной шкалы латунной линейки Вайса",
         inspectLabel: "Осмотреть: Расшифровка двойной шкалы латунной линейки Вайса",
         inspectResult: CLUES.clue_main_weiss_ruler_code.body,
         grantClue: CLUES.clue_main_weiss_ruler_code,
@@ -220,7 +220,7 @@ export const fac: Part = {
       "ins_clue_main_infirmary_transfers",
       "inspect",
       {
-        title: "clue_main_infirmary_transfers",
+        title: "Журнал переводов заводского лазарета",
         inspectLabel: "Осмотреть: Журнал переводов заводского лазарета",
         inspectResult: CLUES.clue_main_infirmary_transfers.body,
         grantClue: CLUES.clue_main_infirmary_transfers,
@@ -232,7 +232,7 @@ export const fac: Part = {
       "ins_clue_side1_empty_tube",
       "inspect",
       {
-        title: "clue_side1_empty_tube",
+        title: "Взломанный латунный тубус с верстака Томаса Бриггса",
         inspectLabel: "Осмотреть: Взломанный латунный тубус с верстака Томаса Бриггса",
         inspectResult: CLUES.clue_side1_empty_tube.body,
         grantClue: CLUES.clue_side1_empty_tube,
@@ -243,7 +243,7 @@ export const fac: Part = {
       "ins_clue_side1_briggs_note",
       "inspect",
       {
-        title: "clue_side1_briggs_note",
+        title: "Аптечная расписка и записка из шкафчика Бриггса",
         inspectLabel: "Осмотреть: Аптечная расписка и записка из шкафчика Бриггса",
         inspectResult: CLUES.clue_side1_briggs_note.body,
         grantClue: CLUES.clue_side1_briggs_note,
@@ -254,7 +254,7 @@ export const fac: Part = {
       "ins_clue_false1_aurora_flyer",
       "inspect",
       {
-        title: "clue_false1_aurora_flyer",
+        title: "Листовка «Слушающий Пастырь»",
         inspectLabel: "Осмотреть: Листовка «Слушающий Пастырь»",
         inspectResult: CLUES.clue_false1_aurora_flyer.body,
         grantClue: CLUES.clue_false1_aurora_flyer,
@@ -265,7 +265,7 @@ export const fac: Part = {
       "ins_clue_false2_burn_report",
       "inspect",
       {
-        title: "clue_false2_burn_report",
+        title: "Справка о химическом ожоге Билла Тёрнера",
         inspectLabel: "Осмотреть: Справка о химическом ожоге Билла Тёрнера",
         inspectResult: CLUES.clue_false2_burn_report.body,
         grantClue: CLUES.clue_false2_burn_report,

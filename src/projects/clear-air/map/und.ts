@@ -101,9 +101,9 @@ export const und: Part = {
         sceneObjects: [
       pinEntity("pin_und_resonator_chamber_ent_glass_choir_0", "pr_ent_glass_choir_und_resonator_chamber", "ent_glass_choir", "/clear-air/entity/ent_glass_choir.png", 50, 48, {"crop": "full", "scale": 1.05, "anchor": "center", "zIndex": 1, "flipX": false}, {}),
       pinNpc("pin_und_resonator_chamber_npc_crane_1", "npc_crane", "Доктор Элеонора Крейн", 26, 58, {"crop": "half", "scale": 1.0, "anchor": "bottom", "zIndex": 3, "flipX": false}, { minRound: 16, url: "/clear-air/npc/npc_crane_revealed.png" }),
-      pinNpc("pin_und_resonator_chamber_npc_orderly_2", "npc_orderly", "Ганс Мюллер (санитар закрытой палаты)", 74, 60, {"crop": "half", "scale": 1.12, "anchor": "bottom", "zIndex": 4, "flipX": true}, { url: "/clear-air/npc/npc_orderly.png" }),
+      pinNpc("pin_und_resonator_chamber_npc_orderly_2", "npc_orderly", "Ганс Мюллер", 74, 60, {"crop": "half", "scale": 1.12, "anchor": "bottom", "zIndex": 4, "flipX": true}, { url: "/clear-air/npc/npc_orderly.png" }),
       pinNpc("pin_und_resonator_chamber_npc_holt_3", "npc_holt", "Инспектор Ребекка Холт", 12, 58, {"crop": "full", "scale": 0.78, "anchor": "bottom", "zIndex": 2, "flipX": false}, { requiresFlag: "allied_reinforcement", url: "/clear-air/npc/npc_holt.png" }),
-      pinNpc("pin_und_resonator_chamber_npc_nighthawk_4", "npc_nighthawk", "Капитан Дункан Вейл (Ночной ястреб)", 88, 58, {"crop": "full", "scale": 0.78, "anchor": "bottom", "zIndex": 2, "flipX": true}, { requiresFlag: "ded_crane_exposed", url: "/clear-air/npc/npc_nighthawk.png" }),
+      pinNpc("pin_und_resonator_chamber_npc_nighthawk_4", "npc_nighthawk", "Капитан Дункан Вейл", 88, 58, {"crop": "full", "scale": 0.78, "anchor": "bottom", "zIndex": 2, "flipX": true}, { requiresFlag: "ded_crane_exposed", url: "/clear-air/npc/npc_nighthawk.png" }),
       pinNpc("pin_und_resonator_chamber_npc_greave_5", "npc_greave", "Альфред Грив", 50, 58, {"crop": "full", "scale": 0.78, "anchor": "bottom", "zIndex": 2, "flipX": false}, { requiresFlag: "mi9_deal_active", url: "/clear-air/npc/npc_greave_full.png" }),
         ],
       },
@@ -114,7 +114,7 @@ export const und: Part = {
       "ins_clue_main_moore_sheltered",
       "inspect",
       {
-        title: "clue_main_moore_sheltered",
+        title: "Свидетельство Клары Роуэн в убежище коллектора",
         inspectLabel: "Осмотреть: Свидетельство Клары Роуэн в убежище коллектора",
         inspectResult: CLUES.clue_main_moore_sheltered.body,
         grantClue: CLUES.clue_main_moore_sheltered,
@@ -125,7 +125,7 @@ export const und: Part = {
       "ins_clue_main_fourth_warning",
       "inspect",
       {
-        title: "clue_main_fourth_warning",
+        title: "Дословный перевод четвёртой базальтовой плиты",
         inspectLabel: "Осмотреть: Дословный перевод четвёртой базальтовой плиты",
         inspectResult: CLUES.clue_main_fourth_warning.body,
         grantClue: CLUES.clue_main_fourth_warning,
@@ -136,7 +136,7 @@ export const und: Part = {
       "ins_clue_side4_drowned_worker",
       "inspect",
       {
-        title: "clue_side4_drowned_worker",
+        title: "Находка в кулаке утонувшего рабочего",
         inspectLabel: "Осмотреть: Находка в кулаке утонувшего рабочего",
         inspectResult: CLUES.clue_side4_drowned_worker.body,
         grantClue: CLUES.clue_side4_drowned_worker,

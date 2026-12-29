@@ -15,7 +15,7 @@ export const upp: Part = {
         mapY: 18,
         sceneObjects: [
       pinNpc("pin_upp_merrow_mansion_npc_merrow_0", "npc_merrow", "Сэр Осберт Мерроу", 60, 56, {"crop": "half", "scale": 1.0, "anchor": "bottom", "zIndex": 2, "flipX": true}, { minRound: 1, maxRound: 13, url: "/clear-air/npc/npc_merrow.png" }),
-      pinNpc("pin_upp_merrow_mansion_npc_maid_1", "npc_maid", "Бетти Коллинз (горничная в особняке Мерроу)", 20, 58, {"crop": "full", "scale": 0.72, "anchor": "bottom", "zIndex": 1, "flipX": false}, { url: "/clear-air/npc/npc_maid.png" }),
+      pinNpc("pin_upp_merrow_mansion_npc_maid_1", "npc_maid", "Бетти Коллинз", 20, 58, {"crop": "full", "scale": 0.72, "anchor": "bottom", "zIndex": 1, "flipX": false}, { url: "/clear-air/npc/npc_maid.png" }),
       pinInspect("pin_clue_main_merrow_admission", "ins_clue_main_merrow_admission", "Признание сэра Осберта о трёх «успокоительных прогонах»", 18, 72),
       pinInspect("pin_clue_main_overheard_quarrel", "ins_clue_main_overheard_quarrel", "Свидетельство горничной Бетти о ночной ссоре", 48, 72),
       pinInspect("pin_item_study_key", "item_item_study_key", "Ваза", 46, 50),
@@ -28,7 +28,7 @@ export const upp: Part = {
       "upp_merrow_study",
       {
         title: "Закрытый кабинет сэра Осберта",
-        description: "Тяжёлый дубовый стол и стенной сейф с контрактом Адмиралтейства (`clue_main_merrow_finance`) и долговой распиской Артура (`item_arthur_debt`).",
+        description: "Тяжёлый дубовый стол и стенной сейф с контрактом Адмиралтейства и долговой распиской Артура.",
         background: "/clear-air/bg/upp_merrow_study.jpg",
         district: "Благополучные районы",
         mapX: 34,
@@ -52,7 +52,7 @@ export const upp: Part = {
         mapY: 18,
         sceneObjects: [
       pinNpc("pin_upp_clinic_lobby_npc_crane_0", "npc_crane", "Доктор Элеонора Крейн", 50, 56, {"crop": "half", "scale": 1.02, "anchor": "bottom", "zIndex": 2, "flipX": false}, { minRound: 7, maxRound: 15, url: "/clear-air/npc/npc_crane.png" }),
-      pinNpc("pin_upp_clinic_lobby_npc_orderly_1", "npc_orderly", "Ганс Мюллер (санитар закрытой палаты)", 80, 55, {"crop": "full", "scale": 0.76, "anchor": "bottom", "zIndex": 1, "flipX": true}, { minRound: 1, maxRound: 15, url: "/clear-air/npc/npc_orderly_full.png" }),
+      pinNpc("pin_upp_clinic_lobby_npc_orderly_1", "npc_orderly", "Ганс Мюллер", 80, 55, {"crop": "full", "scale": 0.76, "anchor": "bottom", "zIndex": 1, "flipX": true}, { minRound: 1, maxRound: 15, url: "/clear-air/npc/npc_orderly_full.png" }),
         ],
       },
       100,
@@ -62,16 +62,16 @@ export const upp: Part = {
       "upp_clinic_ward",
       {
         title: "Закрытая палата «тихих пациентов»",
-        description: "Тихий коридор с решётками. В палате № 4 — Теодор Вайс; рядом — сироты во главе с Тоби (и похищенная Мэри Далтон после Р9). В шкафчике Крейн (с Р7) — `item_crane_journal` и `item_memory_vial`.",
+        description: "Тихий коридор с решётками. В палате № 4 — Теодор Вайс; рядом — сироты во главе с Тоби. Иногда сюда привозят и похищенную Мэри Далтон. В шкафчике Крейн — её дневник и флакон с памятью.",
         background: "/clear-air/bg/upp_clinic_ward.jpg",
         district: "Благополучные районы",
         mapX: 78,
         mapY: 18,
         sceneObjects: [
       pinNpc("pin_upp_clinic_ward_npc_weiss_0", "npc_weiss", "Теодор Вайс", 28, 60, {"crop": "bust", "scale": 1.12, "anchor": "bottom", "zIndex": 3, "flipX": false}, { url: "/clear-air/npc/npc_weiss.png", variants: [{ requiresFlag: "ev_weiss_awakening", url: "/clear-air/npc/npc_weiss_restored.png" }] }),
-      pinNpc("pin_upp_clinic_ward_npc_toby_1", "npc_toby", "Тоби (12-летний старший из сирот лечебницы)", 74, 62, {"crop": "half", "scale": 0.85, "anchor": "bottom", "zIndex": 2, "flipX": true}, { url: "/clear-air/npc/npc_toby.png" }),
-      pinNpc("pin_upp_clinic_ward_npc_orderly_2", "npc_orderly", "Ганс Мюллер (санитар закрытой палаты)", 50, 54, {"crop": "half", "scale": 1.1, "anchor": "bottom", "zIndex": 4, "flipX": false}, { url: "/clear-air/npc/npc_orderly.png" }),
-      pinNpc("pin_upp_clinic_ward_npc_dalton_3", "npc_dalton", "Мэри Далтон (журналистка «Бэклундского вестника»)", 84, 64, {"crop": "bust", "scale": 0.88, "anchor": "bottom", "zIndex": 2, "flipX": true}, { requiresFlag: "mary_missing", hideIfFlag: "side3_mary_saved", url: "/clear-air/npc/npc_dalton.png" }),
+      pinNpc("pin_upp_clinic_ward_npc_toby_1", "npc_toby", "Тоби", 74, 62, {"crop": "half", "scale": 0.85, "anchor": "bottom", "zIndex": 2, "flipX": true}, { url: "/clear-air/npc/npc_toby.png" }),
+      pinNpc("pin_upp_clinic_ward_npc_orderly_2", "npc_orderly", "Ганс Мюллер", 50, 54, {"crop": "half", "scale": 1.1, "anchor": "bottom", "zIndex": 4, "flipX": false}, { url: "/clear-air/npc/npc_orderly.png" }),
+      pinNpc("pin_upp_clinic_ward_npc_dalton_3", "npc_dalton", "Мэри Далтон", 84, 64, {"crop": "bust", "scale": 0.88, "anchor": "bottom", "zIndex": 2, "flipX": true}, { requiresFlag: "mary_missing", hideIfFlag: "side3_mary_saved", url: "/clear-air/npc/npc_dalton.png" }),
       pinInspect("pin_clue_main_weiss_confession", "ins_clue_main_weiss_confession", "«Чистосердечная» тетрадь Теодора Вайса", 18, 72),
       pinInspect("pin_clue_main_hypnosis_trace", "ins_clue_main_hypnosis_trace", "След ментальной правки и код «НЕ ВЕРЬ»", 48, 72),
       pinInspect("pin_clue_main_crane_protocols", "ins_clue_main_crane_protocols", "Выдержка из протоколов «Опыта № 12» (дневник Крейн)", 78, 72),
@@ -93,7 +93,7 @@ export const upp: Part = {
       "upp_hivemind_shop",
       {
         title: "Мастерская Машинного разума (район Сент-Джордж)",
-        description: "Часовая и приборостроительная мастерская; на верстаке — Свинцовый саркофаг (`item_lead_casket`). В глубине — арестантская камера (если Вайс в `arrested_hivemind`).",
+        description: "Часовая и приборостроительная мастерская; на верстаке — свинцовый саркофаг. В глубине — арестантская камера, куда могут поместить Вайса.",
         background: "/clear-air/bg/upp_hivemind_shop.jpg",
         district: "Благополучные районы",
         mapX: 12,
@@ -111,13 +111,13 @@ export const upp: Part = {
       "upp_moneylender",
       {
         title: "Контора ростовщика Эзры Пайка",
-        description: "Зарешёченная касса с сургучом, книгой теневых переводов и закладной на паром (`item_ferry_deed`).",
+        description: "Зарешёченная касса с сургучом, книгой теневых переводов и закладной на паром.",
         background: "/clear-air/bg/upp_moneylender.jpg",
         district: "Благополучные районы",
         mapX: 34,
         mapY: 46,
         sceneObjects: [
-      pinNpc("pin_upp_moneylender_npc_pike_0", "npc_pike", "Эзра Пайк (ростовщик)", 50, 56, {"crop": "closeup", "scale": 1.28, "anchor": "center", "zIndex": 3, "flipX": false}, { url: "/clear-air/npc/npc_pike.png" }),
+      pinNpc("pin_upp_moneylender_npc_pike_0", "npc_pike", "Эзра Пайк", 50, 56, {"crop": "closeup", "scale": 1.28, "anchor": "center", "zIndex": 3, "flipX": false}, { url: "/clear-air/npc/npc_pike.png" }),
       pinInspect("pin_clue_side2_arthur_note", "ins_clue_side2_arthur_note", "Запись о переуступке долга Артура Белла", 18, 72),
       pinInspect("pin_clue_side2_pike_books", "ins_clue_side2_pike_books", "Книга теневых переводов Пайка в «Фонд Св. Иуды»", 48, 72),
       pinInspect("pin_item_ferry_deed", "item_item_ferry_deed", "Закладная", 58, 60),
@@ -132,7 +132,7 @@ export const upp: Part = {
       "ins_clue_main_weiss_confession",
       "inspect",
       {
-        title: "clue_main_weiss_confession",
+        title: "«Чистосердечная» тетрадь Теодора Вайса",
         inspectLabel: "Осмотреть: «Чистосердечная» тетрадь Теодора Вайса",
         inspectResult: CLUES.clue_main_weiss_confession.body,
         grantClue: CLUES.clue_main_weiss_confession,
@@ -143,7 +143,7 @@ export const upp: Part = {
       "ins_clue_main_hypnosis_trace",
       "inspect",
       {
-        title: "clue_main_hypnosis_trace",
+        title: "След ментальной правки и код «НЕ ВЕРЬ»",
         inspectLabel: "Осмотреть: След ментальной правки и код «НЕ ВЕРЬ»",
         inspectResult: CLUES.clue_main_hypnosis_trace.body,
         grantClue: CLUES.clue_main_hypnosis_trace,
@@ -154,7 +154,7 @@ export const upp: Part = {
       "ins_clue_main_merrow_admission",
       "inspect",
       {
-        title: "clue_main_merrow_admission",
+        title: "Признание сэра Осберта о трёх «успокоительных прогонах»",
         inspectLabel: "Осмотреть: Признание сэра Осберта о трёх «успокоительных прогонах»",
         inspectResult: CLUES.clue_main_merrow_admission.body,
         grantClue: CLUES.clue_main_merrow_admission,
@@ -165,7 +165,7 @@ export const upp: Part = {
       "ins_clue_main_merrow_finance",
       "inspect",
       {
-        title: "clue_main_merrow_finance",
+        title: "Секретный контракт Адмиралтейства Лоэна (сейф Мерроу)",
         inspectLabel: "Осмотреть: Секретный контракт Адмиралтейства Лоэна (сейф Мерроу)",
         inspectResult: CLUES.clue_main_merrow_finance.body,
         grantClue: CLUES.clue_main_merrow_finance,
@@ -176,7 +176,7 @@ export const upp: Part = {
       "ins_clue_main_overheard_quarrel",
       "inspect",
       {
-        title: "clue_main_overheard_quarrel",
+        title: "Свидетельство горничной Бетти о ночной ссоре",
         inspectLabel: "Осмотреть: Свидетельство горничной Бетти о ночной ссоре",
         inspectResult: CLUES.clue_main_overheard_quarrel.body,
         grantClue: CLUES.clue_main_overheard_quarrel,
@@ -187,7 +187,7 @@ export const upp: Part = {
       "ins_clue_main_crane_protocols",
       "inspect",
       {
-        title: "clue_main_crane_protocols",
+        title: "Выдержка из протоколов «Опыта № 12» (дневник Крейн)",
         inspectLabel: "Осмотреть: Выдержка из протоколов «Опыта № 12» (дневник Крейн)",
         inspectResult: CLUES.clue_main_crane_protocols.body,
         grantClue: CLUES.clue_main_crane_protocols,
@@ -198,7 +198,7 @@ export const upp: Part = {
       "ins_clue_side2_arthur_note",
       "inspect",
       {
-        title: "clue_side2_arthur_note",
+        title: "Запись о переуступке долга Артура Белла",
         inspectLabel: "Осмотреть: Запись о переуступке долга Артура Белла",
         inspectResult: CLUES.clue_side2_arthur_note.body,
         grantClue: CLUES.clue_side2_arthur_note,
@@ -209,7 +209,7 @@ export const upp: Part = {
       "ins_clue_side2_pike_books",
       "inspect",
       {
-        title: "clue_side2_pike_books",
+        title: "Книга теневых переводов Пайка в «Фонд Св. Иуды»",
         inspectLabel: "Осмотреть: Книга теневых переводов Пайка в «Фонд Св. Иуды»",
         inspectResult: CLUES.clue_side2_pike_books.body,
         grantClue: CLUES.clue_side2_pike_books,
@@ -220,7 +220,7 @@ export const upp: Part = {
       "ins_clue_side4_toby_humming",
       "inspect",
       {
-        title: "clue_side4_toby_humming",
+        title: "Наблюдение за приступами сирот в палате",
         inspectLabel: "Осмотреть: Наблюдение за приступами сирот в палате",
         inspectResult: CLUES.clue_side4_toby_humming.body,
         grantClue: CLUES.clue_side4_toby_humming,
@@ -231,7 +231,7 @@ export const upp: Part = {
       "ins_clue_side4_nora_letter",
       "inspect",
       {
-        title: "clue_side4_nora_letter",
+        title: "Сверка почерка анонимного письма с тетрадью Вайса",
         inspectLabel: "Осмотреть: Сверка почерка анонимного письма с тетрадью Вайса",
         inspectResult: CLUES.clue_side4_nora_letter.body,
         grantClue: CLUES.clue_side4_nora_letter,
@@ -244,7 +244,7 @@ export const upp: Part = {
       "ins_clue_side4_muller_past",
       "inspect",
       {
-        title: "clue_side4_muller_past",
+        title: "Личная карточка Ганса Мюллера из картотеки Крейн",
         inspectLabel: "Осмотреть: Личная карточка Ганса Мюллера из картотеки Крейн",
         inspectResult: CLUES.clue_side4_muller_past.body,
         grantClue: CLUES.clue_side4_muller_past,

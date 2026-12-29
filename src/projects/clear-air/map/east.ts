@@ -15,7 +15,7 @@ export const east: Part = {
         mapY: 18,
         sceneObjects: [
       pinNpc("pin_east_flophouse_npc_crane_0", "npc_crane", "Доктор Элеонора Крейн", 36, 58, {"crop": "half", "scale": 1.0, "anchor": "bottom", "zIndex": 2, "flipX": false}, { minRound: 1, maxRound: 6, url: "/clear-air/npc/npc_crane.png" }),
-      pinNpc("pin_east_flophouse_npc_shaw_1", "npc_shaw", "Питер Шоу (вернувшийся рабочий с амнезией)", 70, 64, {"crop": "bust", "scale": 1.15, "anchor": "bottom", "zIndex": 3, "flipX": true}, { minRound: 1, maxRound: 6, url: "/clear-air/npc/npc_shaw.png" }),
+      pinNpc("pin_east_flophouse_npc_shaw_1", "npc_shaw", "Питер Шоу", 70, 64, {"crop": "bust", "scale": 1.15, "anchor": "bottom", "zIndex": 3, "flipX": true}, { minRound: 1, maxRound: 6, url: "/clear-air/npc/npc_shaw.png" }),
       pinInspect("pin_clue_main_copper_shavings", "ins_clue_main_copper_shavings", "Медная стружка из кулака Питера Шоу", 18, 72),
       pinInspect("pin_clue_main_lullaby_anchor", "ins_clue_main_lullaby_anchor", "Нотация четырёхнотной колыбельной", 48, 72),
       pinInspect("pin_clue_main_medical_notes", "ins_clue_main_medical_notes", "Выписка доктора Крейн (бланк лечебницы Св. Иуды)", 78, 72),
@@ -41,8 +41,8 @@ export const east: Part = {
         mapX: 34,
         mapY: 18,
         sceneObjects: [
-      pinNpc("pin_east_shaw_home_npc_alice_0", "npc_alice", "Элис Шоу (жена Питера Шоу)", 62, 60, {"crop": "bust", "scale": 1.18, "anchor": "bottom", "zIndex": 3, "flipX": true}, { url: "/clear-air/npc/npc_alice.png" }),
-      pinNpc("pin_east_shaw_home_npc_shaw_1", "npc_shaw", "Питер Шоу (вернувшийся рабочий с амнезией)", 28, 62, {"crop": "half", "scale": 0.9, "anchor": "bottom", "zIndex": 2, "flipX": false}, { minRound: 7, url: "/clear-air/npc/npc_shaw.png" }),
+      pinNpc("pin_east_shaw_home_npc_alice_0", "npc_alice", "Элис Шоу", 62, 60, {"crop": "bust", "scale": 1.18, "anchor": "bottom", "zIndex": 3, "flipX": true}, { url: "/clear-air/npc/npc_alice.png" }),
+      pinNpc("pin_east_shaw_home_npc_shaw_1", "npc_shaw", "Питер Шоу", 28, 62, {"crop": "half", "scale": 0.9, "anchor": "bottom", "zIndex": 2, "flipX": false}, { minRound: 7, url: "/clear-air/npc/npc_shaw.png" }),
       pinInspect("pin_clue_main_shaw_jacket", "ins_clue_main_shaw_jacket", "Обрывок схемы в подкладке куртки Питера Шоу", 18, 72),
       pinInspect("pin_clue_side4_child_drawings", "ins_clue_side4_child_drawings", "Угольные рисунки детей-подсобников", 48, 72),
         ],
@@ -62,7 +62,7 @@ export const east: Part = {
         sceneObjects: [
       pinNpc("pin_east_union_hall_npc_moore_0", "npc_moore", "Дэниэл Мур", 50, 56, {"crop": "half", "scale": 1.0, "anchor": "bottom", "zIndex": 2, "flipX": false}, { minRound: 1, maxRound: 10, hideIfFlag: "false_union_accused", url: "/clear-air/npc/npc_moore.png" }),
       pinNpc("pin_east_union_hall_npc_moore_1", "npc_moore", "Дэниэл Мур", 78, 54, {"crop": "full", "scale": 0.72, "anchor": "bottom", "zIndex": 1, "flipX": false}, { minRound: 1, maxRound: 10, requiresFlag: "false_union_accused", url: "/clear-air/npc/npc_moore_full.png" }),
-      pinNpc("pin_east_union_hall_npc_toby_2", "npc_toby", "Тоби (12-летний старший из сирот лечебницы)", 25, 64, {"crop": "half", "scale": 0.85, "anchor": "bottom", "zIndex": 2, "flipX": false}, { requiresFlag: "side4_orphans_cured", url: "/clear-air/npc/npc_toby.png" }),
+      pinNpc("pin_east_union_hall_npc_toby_2", "npc_toby", "Тоби", 25, 64, {"crop": "half", "scale": 0.85, "anchor": "bottom", "zIndex": 2, "flipX": false}, { requiresFlag: "side4_orphans_cured", url: "/clear-air/npc/npc_toby.png" }),
       pinInspect("pin_clue_main_union_tools", "ins_clue_main_union_tools", "Ящик с жетонами и инструментом за сценой Фонда", 18, 72),
       pinInspect("pin_east_union_hall_char_edith", "ins_east_union_hall_char_edith", "Заметить", 80, 40, { requiresCharacterId: "char_edith" }),
         ],
@@ -74,13 +74,13 @@ export const east: Part = {
       "east_market",
       {
         title: "Рынок у Старой Мельницы",
-        description: "Шумная мощёная площадь в тумане: мясная лавка, мешки с каменной солью (`item_raw_meat_salt`), расклеенные листовки «Слушающего Пастыря» и тёмная арка часовни Вечной Ночи.",
+        description: "Шумная мощёная площадь в тумане: мясная лавка, мешки с каменной солью, расклеенные листовки «Слушающего Пастыря» и тёмная арка часовни Вечной Ночи.",
         background: "/clear-air/bg/east_market.jpg",
         district: "Восточный район",
         mapX: 78,
         mapY: 18,
         sceneObjects: [
-      pinNpc("pin_east_market_npc_nighthawk_0", "npc_nighthawk", "Капитан Дункан Вейл (Ночной ястреб)", 18, 54, {"crop": "full", "scale": 0.65, "anchor": "bottom", "zIndex": 1, "flipX": false}, { minRound: 4, url: "/clear-air/npc/npc_nighthawk.png" }),
+      pinNpc("pin_east_market_npc_nighthawk_0", "npc_nighthawk", "Капитан Дункан Вейл", 18, 54, {"crop": "full", "scale": 0.65, "anchor": "bottom", "zIndex": 1, "flipX": false}, { minRound: 4, url: "/clear-air/npc/npc_nighthawk.png" }),
       pinInspect("pin_item_raw_meat_salt", "item_item_raw_meat_salt", "Мясо и соль", 48, 62),
         ],
       },
@@ -97,8 +97,8 @@ export const east: Part = {
         mapX: 12,
         mapY: 46,
         sceneObjects: [
-      pinNpc("pin_east_newspaper_npc_dalton_0", "npc_dalton", "Мэри Далтон (журналистка «Бэклундского вестника»)", 66, 58, {"crop": "bust", "scale": 1.15, "anchor": "bottom", "zIndex": 3, "flipX": true}, { hideIfFlag: "mary_missing", url: "/clear-air/npc/npc_dalton.png" }),
-      pinNpc("pin_east_newspaper_npc_dalton_back", "npc_dalton", "Мэри Далтон (журналистка «Бэклундского вестника»)", 66, 58, {"crop": "bust", "scale": 1.15, "anchor": "bottom", "zIndex": 3, "flipX": true}, { requiresFlag: "side3_mary_saved", url: "/clear-air/npc/npc_dalton.png" }),
+      pinNpc("pin_east_newspaper_npc_dalton_0", "npc_dalton", "Мэри Далтон", 66, 58, {"crop": "bust", "scale": 1.15, "anchor": "bottom", "zIndex": 3, "flipX": true}, { hideIfFlag: "mary_missing", url: "/clear-air/npc/npc_dalton.png" }),
+      pinNpc("pin_east_newspaper_npc_dalton_back", "npc_dalton", "Мэри Далтон", 66, 58, {"crop": "bust", "scale": 1.15, "anchor": "bottom", "zIndex": 3, "flipX": true}, { requiresFlag: "side3_mary_saved", url: "/clear-air/npc/npc_dalton.png" }),
       pinInspect("pin_clue_side3_mary_draft", "ins_clue_side3_mary_draft", "Гранки статьи Мэри Далтон «Куда уходят смены Мерроу?»", 18, 72),
       pinInspect("pin_clue_side3_guard_brother", "ins_clue_side3_guard_brother", "Показания брата Мэри о доставке Вайса", 48, 72),
       pinInspect("pin_clue_side3_abduction_trail", "ins_clue_side3_abduction_trail", "Порванный блокнот Мэри и пятно карболки", 78, 72),
@@ -118,7 +118,7 @@ export const east: Part = {
         mapX: 34,
         mapY: 46,
         sceneObjects: [
-      pinNpc("pin_east_printshop_npc_orderly_0", "npc_orderly", "Ганс Мюллер (санитар закрытой палаты)", 32, 56, {"crop": "half", "scale": 0.92, "anchor": "bottom", "zIndex": 2, "flipX": false}, { url: "/clear-air/npc/npc_orderly.png" }),
+      pinNpc("pin_east_printshop_npc_orderly_0", "npc_orderly", "Ганс Мюллер", 32, 56, {"crop": "half", "scale": 0.92, "anchor": "bottom", "zIndex": 2, "flipX": false}, { url: "/clear-air/npc/npc_orderly.png" }),
       pinInspect("pin_clue_false1_same_press", "ins_clue_false1_same_press", "Сверка битой литеры «А» на прессе братьев Кинг", 18, 72),
       pinInspect("pin_clue_false1_muller_order", "ins_clue_false1_muller_order", "Квитанция на печать листовок в типографии Кингов", 48, 72),
       pinInspect("pin_east_printshop_char_edith", "ins_east_printshop_char_edith", "Заметить", 80, 40, { requiresCharacterId: "char_edith" }),
@@ -132,7 +132,7 @@ export const east: Part = {
       "east_apothecary",
       {
         title: "Аптека старого Бёрка",
-        description: "Узкая лавка с сотнями склянок, запахом нашатыря, шалфея и едкого аммиачного растворителя; здесь же можно перевязать `wounded` (если Бёрк не арестован по `false_poison_blamed`).",
+        description: "Узкая лавка с сотнями склянок, запахом нашатыря, шалфея и едкого аммиачного растворителя; здесь же можно перевязать раненого, если Бёрка ещё не арестовали.",
         background: "/clear-air/bg/east_apothecary.jpg",
         district: "Восточный район",
         mapX: 56,
@@ -149,7 +149,7 @@ export const east: Part = {
       "ins_clue_main_copper_shavings",
       "inspect",
       {
-        title: "clue_main_copper_shavings",
+        title: "Медная стружка из кулака Питера Шоу",
         inspectLabel: "Осмотреть: Медная стружка из кулака Питера Шоу",
         inspectResult: CLUES.clue_main_copper_shavings.body,
         grantClue: CLUES.clue_main_copper_shavings,
@@ -160,7 +160,7 @@ export const east: Part = {
       "ins_clue_main_lullaby_anchor",
       "inspect",
       {
-        title: "clue_main_lullaby_anchor",
+        title: "Нотация четырёхнотной колыбельной",
         inspectLabel: "Осмотреть: Нотация четырёхнотной колыбельной",
         inspectResult: CLUES.clue_main_lullaby_anchor.body,
         grantClue: CLUES.clue_main_lullaby_anchor,
@@ -171,7 +171,7 @@ export const east: Part = {
       "ins_clue_main_medical_notes",
       "inspect",
       {
-        title: "clue_main_medical_notes",
+        title: "Выписка доктора Крейн (бланк лечебницы Св. Иуды)",
         inspectLabel: "Осмотреть: Выписка доктора Крейн (бланк лечебницы Св. Иуды)",
         inspectResult: CLUES.clue_main_medical_notes.body,
         grantClue: CLUES.clue_main_medical_notes,
@@ -182,7 +182,7 @@ export const east: Part = {
       "ins_clue_main_crane_gloves",
       "inspect",
       {
-        title: "clue_main_crane_gloves",
+        title: "Пыль в швах лайковых перчаток Крейн",
         inspectLabel: "Осмотреть: Пыль в швах лайковых перчаток Крейн",
         inspectResult: CLUES.clue_main_crane_gloves.body,
         grantClue: CLUES.clue_main_crane_gloves,
@@ -193,7 +193,7 @@ export const east: Part = {
       "ins_clue_main_shaw_jacket",
       "inspect",
       {
-        title: "clue_main_shaw_jacket",
+        title: "Обрывок схемы в подкладке куртки Питера Шоу",
         inspectLabel: "Осмотреть: Обрывок схемы в подкладке куртки Питера Шоу",
         inspectResult: CLUES.clue_main_shaw_jacket.body,
         grantClue: CLUES.clue_main_shaw_jacket,
@@ -204,7 +204,7 @@ export const east: Part = {
       "ins_clue_main_union_tools",
       "inspect",
       {
-        title: "clue_main_union_tools",
+        title: "Ящик с жетонами и инструментом за сценой Фонда",
         inspectLabel: "Осмотреть: Ящик с жетонами и инструментом за сценой Фонда",
         inspectResult: CLUES.clue_main_union_tools.body,
         grantClue: CLUES.clue_main_union_tools,
@@ -215,7 +215,7 @@ export const east: Part = {
       "ins_clue_side3_mary_draft",
       "inspect",
       {
-        title: "clue_side3_mary_draft",
+        title: "Гранки статьи Мэри Далтон «Куда уходят смены Мерроу?»",
         inspectLabel: "Осмотреть: Гранки статьи Мэри Далтон «Куда уходят смены Мерроу?»",
         inspectResult: CLUES.clue_side3_mary_draft.body,
         grantClue: CLUES.clue_side3_mary_draft,
@@ -226,7 +226,7 @@ export const east: Part = {
       "ins_clue_side3_guard_brother",
       "inspect",
       {
-        title: "clue_side3_guard_brother",
+        title: "Показания брата Мэри о доставке Вайса",
         inspectLabel: "Осмотреть: Показания брата Мэри о доставке Вайса",
         inspectResult: CLUES.clue_side3_guard_brother.body,
         grantClue: CLUES.clue_side3_guard_brother,
@@ -237,7 +237,7 @@ export const east: Part = {
       "ins_clue_side3_abduction_trail",
       "inspect",
       {
-        title: "clue_side3_abduction_trail",
+        title: "Порванный блокнот Мэри и пятно карболки",
         inspectLabel: "Осмотреть: Порванный блокнот Мэри и пятно карболки",
         inspectResult: CLUES.clue_side3_abduction_trail.body,
         grantClue: CLUES.clue_side3_abduction_trail,
@@ -248,7 +248,7 @@ export const east: Part = {
       "ins_clue_side4_child_drawings",
       "inspect",
       {
-        title: "clue_side4_child_drawings",
+        title: "Угольные рисунки детей-подсобников",
         inspectLabel: "Осмотреть: Угольные рисунки детей-подсобников",
         inspectResult: CLUES.clue_side4_child_drawings.body,
         grantClue: CLUES.clue_side4_child_drawings,
@@ -259,7 +259,7 @@ export const east: Part = {
       "ins_clue_false1_eye_symbol",
       "inspect",
       {
-        title: "clue_false1_eye_symbol",
+        title: "Вырезанный знак глаза у порога ночлежки",
         inspectLabel: "Осмотреть: Вырезанный знак глаза у порога ночлежки",
         inspectResult: CLUES.clue_false1_eye_symbol.body,
         grantClue: CLUES.clue_false1_eye_symbol,
@@ -270,7 +270,7 @@ export const east: Part = {
       "ins_clue_false1_same_press",
       "inspect",
       {
-        title: "clue_false1_same_press",
+        title: "Сверка битой литеры «А» на прессе братьев Кинг",
         inspectLabel: "Осмотреть: Сверка битой литеры «А» на прессе братьев Кинг",
         inspectResult: CLUES.clue_false1_same_press.body,
         grantClue: CLUES.clue_false1_same_press,
@@ -281,7 +281,7 @@ export const east: Part = {
       "ins_clue_false1_muller_order",
       "inspect",
       {
-        title: "clue_false1_muller_order",
+        title: "Квитанция на печать листовок в типографии Кингов",
         inspectLabel: "Осмотреть: Квитанция на печать листовок в типографии Кингов",
         inspectResult: CLUES.clue_false1_muller_order.body,
         grantClue: CLUES.clue_false1_muller_order,
@@ -292,7 +292,7 @@ export const east: Part = {
       "ins_clue_false2_solvent_bottle",
       "inspect",
       {
-        title: "clue_false2_solvent_bottle",
+        title: "Запись о продаже едкого растворителя у Бёрка",
         inspectLabel: "Осмотреть: Запись о продаже едкого растворителя у Бёрка",
         inspectResult: CLUES.clue_false2_solvent_bottle.body,
         grantClue: CLUES.clue_false2_solvent_bottle,
@@ -303,7 +303,7 @@ export const east: Part = {
       "ins_clue_false2_laudanum_vials",
       "inspect",
       {
-        title: "clue_false2_laudanum_vials",
+        title: "Оптовые рецепты Крейн в книге Бёрка",
         inspectLabel: "Осмотреть: Оптовые рецепты Крейн в книге Бёрка",
         inspectResult: CLUES.clue_false2_laudanum_vials.body,
         grantClue: CLUES.clue_false2_laudanum_vials,
