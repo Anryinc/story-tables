@@ -193,11 +193,26 @@ function validateDoc(doc: ScenarioDocument, root = process.cwd()): Issue[] {
     if (d.locationId && !locIds.has(d.locationId)) {
       issues.push({ level: "error", msg: `deduction ${d.id}: unknown locationId ${d.locationId}` });
     }
-    for (const cid of [...(d.requiresClueIds ?? []), ...(d.requiresAnyClueIds ?? [])]) {
+    for (const cid of [
+      ...(d.requiresClueIds ?? []),
+      ...(d.requiresAnyClueIds ?? []),
+      ...(d.refutedByClueIds ?? []),
+    ]) {
       if (!obtainableClues.has(cid)) {
         issues.push({
           level: "error",
-          msg: `deduction ${d.id}: required clue "${cid}" is never granted in scenario data`,
+          msg: `deduction ${d.id}: clue "${cid}" is never granted in scenario data`,
+        });
+      }
+    }
+    if (d.requiresClueCount != null && d.requiresClueCount < 1) {
+      issues.push({ level: "error", msg: `deduction ${d.id}: requiresClueCount must be >= 1` });
+    }
+    if (d.requiresClueCount != null && (d.requiresAnyClueIds?.length ?? 0) > 0) {
+      if (d.requiresClueCount > (d.requiresAnyClueIds?.length ?? 0)) {
+        issues.push({
+          level: "error",
+          msg: `deduction ${d.id}: requiresClueCount exceeds requiresAnyClueIds length`,
         });
       }
     }

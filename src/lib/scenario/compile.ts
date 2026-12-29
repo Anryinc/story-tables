@@ -23,6 +23,7 @@ import type {
 export type TimelineRule = {
   id?: string;
   atRound?: number;
+  atRoundFromCounter?: string;
   whenReady?: boolean;
   once?: boolean;
   title: string;
@@ -372,6 +373,7 @@ export function compileScenario(doc: ScenarioDocument): CompiledScenario {
     timeline.push({
       id: m.id,
       atRound: m.atRound,
+      atRoundFromCounter: m.atRoundFromCounter,
       whenReady: m.whenReady,
       once: m.once,
       title: m.title,

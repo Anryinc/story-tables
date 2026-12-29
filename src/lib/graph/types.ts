@@ -162,6 +162,8 @@ export type GateContext = {
   counters?: Record<string, number>;
   round?: number;
   itemIds?: Set<string>;
+  /** itemId → rounds the current carrier has held it. */
+  itemHeldRounds?: Record<string, number>;
   characterId?: string | null;
   pathwayId?: string | null;
   sequenceRank?: number | null;
@@ -202,6 +204,17 @@ export function gateOpen(
     if (!gate.requiresCounters.every((c) => counterOk(c, counters))) return false;
   }
   if (gate.requiresItemId && !ctx?.itemIds?.has(gate.requiresItemId)) return false;
+  if (gate.requiresItemHeldRounds) {
+    const held = ctx?.itemHeldRounds?.[gate.requiresItemHeldRounds.id] ?? 0;
+    const cmp = gate.requiresItemHeldRounds;
+    if (cmp.eq != null && held !== cmp.eq) return false;
+    if (cmp.gte != null && held < cmp.gte) return false;
+    if (cmp.lte != null && held > cmp.lte) return false;
+  }
+  if (gate.atRoundFromCounter) {
+    const deadline = ctx?.counters?.[gate.atRoundFromCounter] ?? 0;
+    if (ctx?.round == null || ctx.round < deadline) return false;
+  }
   if (gate.requiresCharacterId && ctx?.characterId !== gate.requiresCharacterId) return false;
   if (gate.requiresPathwayId && ctx?.pathwayId !== gate.requiresPathwayId) return false;
   if (gate.requiresSequenceMax != null && (ctx?.sequenceRank == null || ctx.sequenceRank > gate.requiresSequenceMax))

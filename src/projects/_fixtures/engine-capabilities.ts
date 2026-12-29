@@ -39,7 +39,7 @@ export const engineCapabilitiesFixture: ScenarioDocument = {
   },
   loreBaseId: undefined,
   initialFlags: ["lab_open"],
-  initialCounters: { tension: 0 },
+  initialCounters: { tension: 0, deadline: 12 },
   characters: [
     {
       id: "char_a",
@@ -56,7 +56,7 @@ export const engineCapabilitiesFixture: ScenarioDocument = {
         failTitle: "Цель провалена",
         failBody: "Доска так и не услышала твоего обвинения.",
         when: {
-          presentedDeductionBySelf: "ded_vitt_thief",
+          presentedDeductionBy: { deductionId: "ded_vitt_thief", characterId: "char_a" },
           revealedClueIds: ["clue_key"],
         },
       },
@@ -88,17 +88,44 @@ export const engineCapabilitiesFixture: ScenarioDocument = {
       id: "ded_ada_framed",
       title: "Ада подставила всех?",
       result: "Вы решаете, что виновата Ада. Витт кивает слишком охотно.",
+      /** any-N-of: need at least 1 of these on the board */
       requiresAnyClueIds: ["clue_print", "clue_shadow"],
       requiresClueCount: 1,
+      /** Counter-evidence: key on the board refutes this false lead */
+      refutedByClueIds: ["clue_key"],
+      refutationResult: "Ключ на доске ломает версию. Срок сдвигается ближе.",
+      refutationEffects: {
+        setFlags: ["false_lead_refuted"],
+        addCounters: [{ id: "deadline", by: -3 }],
+      },
       locationId: "hall",
       truth: false,
       setFlags: ["wrong_accuse", "ada_framed"],
       moveNpcTo: { npcId: "npc_vitt", locationId: "lab" },
       setNpcAttitude: { npcId: "npc_vitt", attitude: "friendly" },
-      addCounters: [{ id: "tension", by: 2 }],
+      addCounters: [{ id: "tension", by: 2 }, { id: "deadline", by: 2 }],
+    },
+    {
+      id: "ded_blocked",
+      title: "Виноват шёпот тени?",
+      result: "Вы обвиняете тень — и ошибаетесь.",
+      requiresAnyClueIds: ["clue_print"],
+      requiresClueCount: 1,
+      refutedByClueIds: ["clue_shadow"],
+      locationId: "hall",
+      truth: false,
+      setFlags: ["blamed_shadow"],
     },
   ],
   endings: [
+    {
+      id: "end_dawn",
+      title: "Срок вышел",
+      body: "Счётчик deadline достигнут. Рассвет без развязки.",
+      priority: 5,
+      when: { atRoundFromCounter: "deadline" },
+      stopGame: true,
+    },
     {
       id: "end_victory",
       title: "Ключ унесён",
@@ -114,11 +141,11 @@ export const engineCapabilitiesFixture: ScenarioDocument = {
           id: "pp_ada",
           characterId: "char_a",
           when: {
-            presentedDeductionBySelf: "ded_vitt_thief",
+            presentedDeductionBy: { deductionId: "ded_vitt_thief", characterId: "char_a" },
             revealedClueIds: ["clue_key"],
           },
           title: "Ада выполнила цель",
-          body: "Ты выложила ключ на доску и назвала Витта. Он больше не улыбается.",
+          body: "Ты выложила ключ на доску и назвала Витта. Он больше не улыбается. PRIVATE_OUTCOME_ADA",
         },
         {
           id: "pp_ada_fail",
@@ -137,14 +164,6 @@ export const engineCapabilitiesFixture: ScenarioDocument = {
       when: { aliveAtMost: 0 },
       stopGame: true,
     },
-    {
-      id: "end_dawn",
-      title: "Рассвет",
-      body: "Время вышло.",
-      priority: 1,
-      when: { minRound: 8 },
-      stopGame: true,
-    },
   ],
   worldEvents: [
     {
@@ -158,6 +177,16 @@ export const engineCapabilitiesFixture: ScenarioDocument = {
       setFlags: ["floor_creaked"],
       clearFlags: ["lab_quiet"],
     },
+    {
+      id: "we_deadline_warning",
+      title: "Срок близко",
+      body: "Счётчик deadline почти исчерпан.",
+      once: true,
+      whenReady: true,
+      scope: "all",
+      atRoundFromCounter: "deadline",
+      setFlags: ["deadline_hit"],
+    },
   ],
   timeline: [
     {
@@ -168,6 +197,14 @@ export const engineCapabilitiesFixture: ScenarioDocument = {
       scope: "all",
       setFlags: ["clock_three"],
       addCounters: [{ id: "tension", by: 1 }],
+    },
+    {
+      id: "tm_deadline_bell",
+      atRoundFromCounter: "deadline",
+      title: "Колокол срока",
+      body: "Динамический срок сработал по счётчику deadline.",
+      scope: "all",
+      setFlags: ["deadline_bell"],
     },
     {
       id: "tm_when_key",
@@ -432,6 +469,37 @@ export const engineCapabilitiesFixture: ScenarioDocument = {
       ports: ports("item"),
     },
     {
+      id: "item_coin",
+      kind: "item",
+      x: 600,
+      y: 80,
+      data: {
+        title: "Чужой жетон",
+        inspectLabel: "Жетон",
+        inspectResult: "Металл жжёт ладонь.",
+        grantItem: {
+          id: "cursed_coin",
+          title: "Чужой жетон",
+          body: "Чем дольше несёшь — тем хуже.",
+          trackHeldRounds: true,
+          onHeldRounds: {
+            at: 2,
+            once: true,
+            title: "Жетон обжигает",
+            body: "После двух ходов в кармане рука немеет.",
+            setFlags: ["coin_burned"],
+            grantState: {
+              id: "wounded_coin",
+              title: "Ожог жетона",
+              body: "Ладонь саднит.",
+              kind: "wounded",
+            },
+          },
+        },
+      },
+      ports: ports("item"),
+    },
+    {
       id: "pr_shadow",
       kind: "presence",
       x: 100,
@@ -470,6 +538,13 @@ export const engineCapabilitiesFixture: ScenarioDocument = {
             requiresItemId: "brass_key",
             setFlags: ["shadow_afraid"],
           },
+          {
+            id: "use_coin_long",
+            label: "Показать жетон после носки",
+            reply: "Тень чует, сколько ходов ты его нёс.",
+            requiresItemHeldRounds: { id: "cursed_coin", gte: 2 },
+            setFlags: ["shadow_saw_coin"],
+          },
         ],
       },
       ports: ports("presence"),
@@ -501,5 +576,6 @@ export const engineCapabilitiesFixture: ScenarioDocument = {
     { id: "e_hall_desk", from: "loc_hall", fromPort: "events", to: "ins_desk", toPort: "in" },
     { id: "e_hall_shadow", from: "loc_hall", fromPort: "events", to: "pr_shadow", toPort: "in" },
     { id: "e_lab_key", from: "loc_lab", fromPort: "events", to: "item_key", toPort: "in" },
+    { id: "e_lab_coin", from: "loc_lab", fromPort: "events", to: "item_coin", toPort: "in" },
   ],
 };

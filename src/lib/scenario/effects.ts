@@ -21,6 +21,8 @@ export type ConditionGate = {
   hideIfFlags?: string[];
   requiresCounters?: CounterCompare[];
   requiresItemId?: string;
+  /** Carrier must have held the item at least/at most this many rounds. */
+  requiresItemHeldRounds?: { id: string; gte?: number; lte?: number; eq?: number };
   requiresCharacterId?: string;
   requiresPathwayId?: string;
   /** Sequence rank must be <= this (higher sequence = lower number in LoTM). */
@@ -30,6 +32,11 @@ export type ConditionGate = {
   minRound?: number;
   maxRound?: number;
   atRound?: number;
+  /**
+   * Dynamic round from a counter (deadline). For endings: round >= counter.
+   * For timeline/events: see atRoundFromCounter on the rule itself.
+   */
+  atRoundFromCounter?: string;
   allPlayersIn?: string;
   anyPlayerIn?: string;
   aliveAtMost?: number;
@@ -56,6 +63,28 @@ export type GrantItemSpec = {
   inspectText?: string;
   /** Removed after a successful use-on action. */
   consumable?: boolean;
+  /**
+   * While carried, engine maintains counter `item_held:<id>` (= rounds held by current carrier).
+   * Gates may also use requiresItemHeldRounds.
+   */
+  trackHeldRounds?: boolean;
+  /**
+   * Effects applied to the carrier when carriedRounds first reaches this value
+   * (checked after each round close).
+   */
+  onHeldRounds?: {
+    at: number;
+    once?: boolean;
+    setFlags?: string[];
+    clearFlags?: string[];
+    addCounters?: { id: string; by: number }[];
+    setCounters?: { id: string; value: number }[];
+    grantState?: GrantStateSpec;
+    grantClue?: GrantClueSpec;
+    takeItemId?: string;
+    title?: string;
+    body?: string;
+  };
   /** Use this item on a scene object, NPC, or the current location. */
   useOn?: ItemUseOn[];
 };
@@ -126,6 +155,8 @@ export type EndingWhen = ConditionGate & {
   presentedDeductions?: string[];
   /** Deduction id that this character personally presented. */
   presentedDeductionBySelf?: string;
+  /** Specific character must have presented this deduction. */
+  presentedDeductionBy?: { deductionId: string; characterId: string };
   /** Clue ids that must have been placed on any board (revealed). */
   revealedClueIds?: string[];
   /** Clue ids that must still be private (never placed). */
@@ -154,10 +185,22 @@ export type DeductionRule = ConditionGate &
     result: string;
     /** All of these clue ids must be on the board. */
     requiresClueIds?: string[];
-    /** At least one of these clue ids must be on the board. */
+    /**
+     * "Any N of" list: need at least `requiresClueCount` (default 1) from this list
+     * on the board. Alias field `requiresAnyOf` accepted at compile time via same shape.
+     */
     requiresAnyClueIds?: string[];
-    /** Minimum number of clues from requiresAnyClueIds (default 1 if that list set). */
+    /** Minimum number of clues from requiresAnyClueIds (any-N-of). Default 1. */
     requiresClueCount?: number;
+    /**
+     * If any of these clues is on the board, the deduction is refuted:
+     * blocked unless `refutationResult` is set (then presenting resolves the refutation path).
+     */
+    refutedByClueIds?: string[];
+    /** Shown instead of `result` when presenting while refuted. Never labelled true/false. */
+    refutationResult?: string;
+    /** Effects applied instead of the main ContentEffects when refuted path is taken. */
+    refutationEffects?: ContentEffects;
     /** Optional location lock: only proposable at this location's board. */
     locationId?: string;
     /**
@@ -204,6 +247,11 @@ export type WorldEventRule = ConditionGate &
     once?: boolean;
     /** Optional round schedule; if set, only considered that round (legacy timeline). */
     atRound?: number;
+    /**
+     * Dynamic deadline: fire when current round equals (or, with whenReady, reaches)
+     * the value of this counter. False deductions can move the counter with addCounters.
+     */
+    atRoundFromCounter?: string;
     /** If true, atRound is ignored and event fires whenever when/gates match. */
     whenReady?: boolean;
     scope: "actor" | "same_location" | "all";

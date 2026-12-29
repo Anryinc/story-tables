@@ -299,6 +299,8 @@ docs/TZ-STUDIO.md     целевая модель мастерской (S0–S5)
 | `requiresItemId` / `requiresCharacterId` / `requiresPathwayId` | предмет, роль, путь |
 | `requiresSequenceMin` / `Max` | ранг последовательности |
 | `requiresState` / `minRound` / `maxRound` / `atRound` | состояние / раунд |
+| `atRoundFromCounter` | раунд ≥ значения счётчика (динамический срок) |
+| `requiresItemHeldRounds` | `{ id, gte?/lte?/eq? }` — сколько раундов носитель держал предмет |
 | `allPlayersIn` / `anyPlayerIn` / `aliveAtMost` / `aliveAtLeast` | партия |
 
 ### Эффекты (`ContentEffects`)
@@ -315,12 +317,13 @@ docs/TZ-STUDIO.md     целевая модель мастерской (S0–S5)
 { id, title, body, priority?, when: EndingWhen, perPlayer?, stopGame?, moveAllTo?, setFlags?, clearFlags? }
 ```
 
-`when` — ворота плюс: `presentedDeductions`, `presentedDeductionBySelf`, `revealedClueIds`, `withheldClueIds`, `heldItemId`, `npcAttitude`, `endingId`. Проверка после любого изменения состояния, не только в конце раунда. Личный итог — `perPlayer` и/или `character.secretObjective`.
+`when` — ворота плюс: `presentedDeductions`, `presentedDeductionBySelf`, `presentedDeductionBy: { deductionId, characterId }`, `revealedClueIds`, `withheldClueIds`, `heldItemId`, `npcAttitude`, `endingId`, `atRoundFromCounter`. Проверка после любого изменения состояния, не только в конце раунда. Личный итог — `perPlayer` и/или `character.secretObjective` — только в `snapshotFor` этого игрока.
 
 ### События по условию
 
 - Маркер шкалы с `whenReady: true` (и без жёсткого `atRound`) или массив `worldEvents[]`.
 - Срабатывает один раз (`once`), с `scope` и теми же эффектами.
+- Динамический срок: `atRoundFromCounter: "deadline"` на timeline / worldEvent / ending — раунд берётся из счётчика; ложный вывод или событие двигает срок через `addCounters: [{ id: "deadline", by: ±N }]`.
 
 ### NPC
 
@@ -332,7 +335,22 @@ docs/TZ-STUDIO.md     целевая модель мастерской (S0–S5)
 
 ### Предметы
 
-`grantItem.useOn[]`, `consumable`, `inspectText`; отдача в той же комнате; использование — свободное действие.
+```ts
+grantItem: {
+  id, title, body, consumable?, inspectText?, useOn?,
+  trackHeldRounds?,           // ведёт счётчик item_held:<id> и InventoryItem.carriedRounds
+  onHeldRounds?: {            // эффект на носителя после N раундов носки
+    at: number, once?, title?, body?,
+    setFlags?, grantState?, addCounters?, …
+  }
+}
+```
+
+Отдача (`give`) — свободное действие с телефона в той же локации; `carriedRounds` сбрасывается у нового носителя. Ворота читают `requiresItemHeldRounds`.
+
+### Приватность снимка
+
+Улики, briefing, `secretObjective` и `ending.perPlayer` / `ending.personal` видны только владельцу. Доска локации — только участникам в той же комнате; выложенная улика навсегда копируется участникам. Чужой `snapshotFor` не содержит чужих карманов.
 
 ### Постановка сцены
 
@@ -345,13 +363,16 @@ docs/TZ-STUDIO.md     целевая модель мастерской (S0–S5)
 ```ts
 {
   id, title, result,
-  requiresClueIds?, requiresAnyClueIds?, requiresClueCount?,
-  locationId?, truth?, // truth только для автора/валидатора/концовок — в UI не показывается
+  requiresClueIds?,                    // все из списка на доске
+  requiresAnyClueIds?, requiresClueCount?, // any-N-of (default N=1)
+  refutedByClueIds?,                   // если любая на доске — опровержение
+  refutationResult?, refutationEffects?, // иначе вывод просто недоступен
+  locationId?, truth?,                 // truth только для автора/валидатора/концовок
   /* + ConditionGate + ContentEffects */
 }
 ```
 
-На телефоне вкладка **Доска**: открыть/войти, выложить свои улики (остальные остаются тайной), предложить вывод, журнал. Выложенная улика навсегда попадает в список участников. Ложные выводы — полноценные (с эффектами). Хост видит общую доску локации без чужих карманов.
+На телефоне вкладка **Доска**: открыть/войти, выложить свои улики (остальные остаются тайной), предложить вывод, журнал. Презентер пишется с `characterId` (`presentedDeductionBy` / `presentedByCharacterId`). Ложные выводы — полноценные (с эффектами) или уходят в путь опровержения. Хост видит общую доску локации без чужих карманов.
 
 ### Карта и улики
 

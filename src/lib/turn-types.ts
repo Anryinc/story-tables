@@ -70,6 +70,24 @@ export type InventoryItem = {
   abilityId?: string;
   inspectText?: string;
   consumable?: boolean;
+  /** Rounds the current carrier has held this instance. Resets on give. */
+  carriedRounds?: number;
+  trackHeldRounds?: boolean;
+  onHeldRounds?: {
+    at: number;
+    once?: boolean;
+    setFlags?: string[];
+    clearFlags?: string[];
+    addCounters?: { id: string; by: number }[];
+    setCounters?: { id: string; value: number }[];
+    grantState?: ActorState;
+    grantClue?: Clue;
+    takeItemId?: string;
+    title?: string;
+    body?: string;
+  };
+  /** Fired onHeldRounds ids already applied for this carrier streak. */
+  heldRoundsFired?: string[];
   useOn?: {
     id: string;
     label: string;
@@ -214,9 +232,15 @@ export type BoardDeductionView = {
   title: string;
   /** Whether the board currently has the required clues (no truth leak). */
   available: boolean;
+  /**
+   * Counter-evidence is on the board. If available is still true, presenting
+   * takes the refutation path (never labelled true/false in UI).
+   */
+  refuted?: boolean;
   /** Already presented in this session or globally. */
   presented: boolean;
   presentedByName?: string;
+  presentedByCharacterId?: string | null;
 };
 
 export type BoardLogView = {

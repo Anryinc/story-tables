@@ -419,7 +419,8 @@ export class TurnEngine {
       intent.type === "board_place" ||
       intent.type === "board_conclude" ||
       intent.type === "use_item" ||
-      intent.type === "encounter"
+      intent.type === "encounter" ||
+      intent.type === "give"
     ) {
       const r = this.resolveFreeAction(clientId, intent);
       if (!r.ok) return r;
@@ -563,7 +564,9 @@ export class TurnEngine {
     const loc = this.locationOf.get(clientId);
     if (!loc || this.locationOf.get(toClientId) !== loc) return;
     this.itemsOf.set(clientId, bag.filter((i) => i.id !== itemId));
-    this.addItem(toClientId, item);
+    if (item.trackHeldRounds || item.onHeldRounds) delete this.counters[`item_held:${item.id}`];
+    // Trade resets carry streak for the new owner.
+    this.addItem(toClientId, { ...item, carriedRounds: 0, heldRoundsFired: [] });
     const to = this.seats.find((s) => s.clientId === toClientId);
     this.pushJournal(clientId, "Отдали", `${item.title} → ${to?.displayName ?? "игроку"}`);
     this.pushJournal(toClientId, "Получили", item.title);
@@ -574,7 +577,59 @@ export class TurnEngine {
   private addItem(clientId: string, item: InventoryItem) {
     const bag = this.itemsOf.get(clientId) ?? [];
     if (bag.some((i) => i.id === item.id)) return;
-    this.itemsOf.set(clientId, [...bag, item]);
+    const next: InventoryItem = {
+      ...item,
+      carriedRounds: 0,
+      heldRoundsFired: [],
+    };
+    this.itemsOf.set(clientId, [...bag, next]);
+    this.syncItemHeldCounter(clientId, next);
+  }
+
+  private syncItemHeldCounter(clientId: string, item: InventoryItem) {
+    if (item.trackHeldRounds || item.onHeldRounds) {
+      this.counters[`item_held:${item.id}`] = item.carriedRounds ?? 0;
+    }
+  }
+
+  private bumpItemHeldRounds() {
+    for (const s of this.players()) {
+      const bag = this.itemsOf.get(s.clientId) ?? [];
+      const next = bag.map((item) => {
+        const rounds = (item.carriedRounds ?? 0) + 1;
+        const updated: InventoryItem = { ...item, carriedRounds: rounds };
+        this.syncItemHeldCounter(s.clientId, updated);
+        if (item.onHeldRounds && rounds >= item.onHeldRounds.at) {
+          const fireId = `held:${item.id}:${item.onHeldRounds.at}`;
+          const fired = new Set(item.heldRoundsFired ?? []);
+          if (!(item.onHeldRounds.once === false ? false : fired.has(fireId))) {
+            fired.add(fireId);
+            updated.heldRoundsFired = [...fired];
+            const oh = item.onHeldRounds;
+            this.applyContentEffects(s.clientId, {
+              setFlags: oh.setFlags,
+              clearFlags: oh.clearFlags,
+              addCounters: oh.addCounters,
+              setCounters: oh.setCounters,
+              grantState: oh.grantState,
+              grantClue: oh.grantClue,
+              takeItemId: oh.takeItemId,
+            });
+            if (oh.title || oh.body) {
+              this.pushPopup(s.clientId, oh.title || item.title, oh.body || "", this.round);
+              this.addMemory(s.clientId, {
+                id: fireId,
+                title: oh.title || item.title,
+                body: oh.body || "",
+                source: item.title,
+              });
+            }
+          }
+        }
+        return updated;
+      });
+      this.itemsOf.set(s.clientId, next);
+    }
   }
 
   private addState(clientId: string, state: ActorState) {
@@ -650,20 +705,31 @@ export class TurnEngine {
   }
 
   private fireTimelineForRound(round: number) {
-    if (this.firedTimelineRounds.has(round)) return;
-    const rules = this.timeline.filter((r) => r.atRound === round && !r.whenReady);
+    const alreadyFixed = this.firedTimelineRounds.has(round);
+    const rules = this.timeline.filter((r) => {
+      if (r.whenReady) return false;
+      if (r.atRoundFromCounter) {
+        const target = this.counters[r.atRoundFromCounter];
+        if (target == null) return false;
+        return round === Number(target);
+      }
+      if (alreadyFixed) return false;
+      return r.atRound === round;
+    });
     if (!rules.length) return;
-    this.firedTimelineRounds.add(round);
+    if (rules.some((r) => !r.atRoundFromCounter)) this.firedTimelineRounds.add(round);
 
     for (const rule of rules) {
+      const ruleKey = rule.id ?? `tl:${rule.atRoundFromCounter ?? rule.atRound ?? "x"}:${rule.title}`;
+      if (rule.atRoundFromCounter && this.firedWorldEventIds.has(`tlc:${ruleKey}`)) continue;
       if (!gateOpen(rule, this.flags, this.worldGateCtx())) continue;
       if (rule.requiresAbilityUsed && !this.flags[rule.requiresAbilityUsed]) {
         const abilityId = rule.requiresAbilityUsed.replace(/^ability_used:/, "");
         const someoneHolds = this.players().some((s) => this.openAbilities(s.clientId).has(abilityId));
         if (!someoneHolds) continue;
       }
+      if (rule.atRoundFromCounter) this.firedWorldEventIds.add(`tlc:${ruleKey}`);
 
-      if (!gateOpen(rule, this.flags, this.worldGateCtx())) continue;
       this.setFlags(rule.setFlags);
       this.clearFlags(rule.clearFlags);
       this.applyCounters(rule.addCounters, rule.setCounters);
@@ -787,6 +853,7 @@ export class TurnEngine {
     }
     this.lastPublicEvent = `Раунд ${closed} закрыт.`;
     this.skipped.clear();
+    this.bumpItemHeldRounds();
     this.fireTimelineForRound(this.round);
     for (const s of this.players()) {
       if (this.isEliminated(s.clientId)) continue;
@@ -817,10 +884,15 @@ export class TurnEngine {
   private gateCtx(clientId: string): Omit<GateContext, "flags"> {
     const seat = this.seats.find((s) => s.clientId === clientId);
     const ch = seat?.characterId ? this.charById(seat.characterId) : null;
+    const itemHeldRounds: Record<string, number> = {};
+    for (const it of this.itemsOf.get(clientId) ?? []) {
+      itemHeldRounds[it.id] = it.carriedRounds ?? 0;
+    }
     return {
       counters: this.counters,
       round: this.round,
       itemIds: new Set((this.itemsOf.get(clientId) ?? []).map((i) => i.id)),
+      itemHeldRounds,
       characterId: seat?.characterId ?? null,
       pathwayId: ch?.lore?.pathwayId ?? null,
       sequenceRank: ch?.lore?.sequenceRank ?? null,
@@ -983,6 +1055,13 @@ export class TurnEngine {
         (p) => p.deductionId === when.presentedDeductionBySelf && p.byClientId === clientId,
       )) return false;
     }
+    if (when.presentedDeductionBy) {
+      if (!this.presentedDeductions.some(
+        (p) =>
+          p.deductionId === when.presentedDeductionBy!.deductionId &&
+          p.byCharacterId === when.presentedDeductionBy!.characterId,
+      )) return false;
+    }
     if (when.revealedClueIds?.length) {
       if (!when.revealedClueIds.every((id) => this.revealedClueIds.has(id))) return false;
     }
@@ -1025,6 +1104,7 @@ export class TurnEngine {
           body: t.body,
           once: t.once !== false,
           whenReady: true,
+          atRoundFromCounter: t.atRoundFromCounter,
           scope: t.scope,
           scopeLocationId: t.scopeLocationId,
           setFlags: t.setFlags,
@@ -1059,6 +1139,10 @@ export class TurnEngine {
     for (const rule of rules) {
       const id = rule.id;
       if (rule.once !== false && this.firedWorldEventIds.has(id)) continue;
+      if (rule.atRoundFromCounter != null) {
+        const deadline = this.counters[rule.atRoundFromCounter];
+        if (deadline == null || this.round < deadline) continue;
+      }
       if (!gateOpen(rule, this.flags, this.worldGateCtx())) continue;
       if (rule.requiresAbilityUsed && !this.flags[rule.requiresAbilityUsed]) {
         const abilityId = rule.requiresAbilityUsed.replace(/^ability_used:/, "");
@@ -1170,6 +1254,7 @@ export class TurnEngine {
       | { type: "board_conclude" }
       | { type: "use_item" }
       | { type: "encounter" }
+      | { type: "give" }
     >,
   ) {
     if (intent.type === "board_open") return this.openBoard(clientId);
@@ -1178,6 +1263,15 @@ export class TurnEngine {
     if (intent.type === "board_conclude") return this.presentDeduction(clientId, intent.deductionId);
     if (intent.type === "use_item") return this.resolveUseItem(clientId, intent.itemId, intent.useOnId, intent.targetId);
     if (intent.type === "encounter") return this.resolveEncounterChoice(clientId, intent.presenceId, intent.choiceId);
+    if (intent.type === "give") {
+      const loc = this.locationOf.get(clientId);
+      if (!loc || this.locationOf.get(intent.toClientId) !== loc)
+        return { ok: false as const, error: "Не в одной локации" };
+      if (!(this.itemsOf.get(clientId) ?? []).some((i) => i.id === intent.itemId))
+        return { ok: false as const, error: "Нет предмета" };
+      this.resolveGive(clientId, intent.itemId, intent.toClientId);
+      return { ok: true as const };
+    }
     return { ok: false as const, error: "Нельзя" };
   }
 
@@ -1189,6 +1283,7 @@ export class TurnEngine {
       board = { locationId: loc, active: true, participantIds: new Set(), clues: [], log: [] };
       this.boards.set(loc, board);
     }
+    this.pruneBoardParticipants(board);
     board.active = true;
     board.participantIds.add(clientId);
     const name = this.seats.find((s) => s.clientId === clientId)?.displayName ?? "Игрок";
@@ -1202,6 +1297,8 @@ export class TurnEngine {
     if (!loc) return { ok: false as const, error: "Вы нигде" };
     const board = this.boards.get(loc);
     if (!board?.active) return { ok: false as const, error: "Нет активной доски" };
+    if (board.locationId !== loc) return { ok: false as const, error: "Доска в другой локации" };
+    this.pruneBoardParticipants(board);
     board.participantIds.add(clientId);
     const name = this.seats.find((s) => s.clientId === clientId)?.displayName ?? "Игрок";
     board.log.unshift({ id: newId(), round: this.round, text: `${name} присоединился.` });
@@ -1224,6 +1321,7 @@ export class TurnEngine {
     if (!loc) return { ok: false as const, error: "Вы нигде" };
     const board = this.boards.get(loc);
     if (!board?.active) return { ok: false as const, error: "Нет доски" };
+    this.pruneBoardParticipants(board);
     if (!board.participantIds.has(clientId)) return { ok: false as const, error: "Сначала присоединитесь" };
     const clue = (this.cluesOf.get(clientId) ?? []).find((c) => c.id === clueId);
     if (!clue) return { ok: false as const, error: "Нет улики" };
@@ -1257,6 +1355,7 @@ export class TurnEngine {
     if (!loc) return { ok: false as const, error: "Вы нигде" };
     const board = this.boards.get(loc);
     if (!board?.active) return { ok: false as const, error: "Нет доски" };
+    this.pruneBoardParticipants(board);
     if (!board.participantIds.has(clientId)) return { ok: false as const, error: "Сначала присоединитесь" };
     const ded = this.deductions.find((d) => d.id === deductionId);
     if (!ded) return { ok: false as const, error: "Нет вывода" };
@@ -1271,6 +1370,12 @@ export class TurnEngine {
       const need = ded.requiresClueCount ?? 1;
       if (n < need) return { ok: false as const, error: "Не хватает улик" };
     }
+    const refuted = Boolean(
+      ded.refutedByClueIds?.length && ded.refutedByClueIds.some((id) => onBoard.has(id)),
+    );
+    if (refuted && !ded.refutationResult) {
+      return { ok: false as const, error: "Вывод опровергнут уликами на доске" };
+    }
     const seat = this.seats.find((s) => s.clientId === clientId);
     const name = seat?.displayName ?? "Игрок";
     this.presentedDeductions.push({
@@ -1282,10 +1387,15 @@ export class TurnEngine {
       title: ded.title,
       byName: name,
     });
-    this.applyContentEffects(clientId, ded);
-    if (ded.unlockLocationId) {
-      this.flags[`unlock_${ded.unlockLocationId}`] = true;
-      this.lockedLocations.delete(ded.unlockLocationId);
+    const resultText = refuted ? (ded.refutationResult as string) : ded.result;
+    if (refuted) {
+      this.applyContentEffects(clientId, ded.refutationEffects);
+    } else {
+      this.applyContentEffects(clientId, ded);
+      if (ded.unlockLocationId) {
+        this.flags[`unlock_${ded.unlockLocationId}`] = true;
+        this.lockedLocations.delete(ded.unlockLocationId);
+      }
     }
     board.log.unshift({
       id: newId(),
@@ -1293,18 +1403,28 @@ export class TurnEngine {
       text: `${name} предложил вывод «${ded.title}».`,
     });
     for (const pid of board.participantIds) {
-      this.pushPopup(pid, ded.title, ded.result, this.round);
+      // Only same-location participants receive the conclusion
+      if (this.locationOf.get(pid) !== loc) continue;
+      this.pushPopup(pid, ded.title, resultText, this.round);
       this.addMemory(pid, {
         id: `deduction:${ded.id}:${this.round}`,
         title: ded.title,
-        body: ded.result,
+        body: resultText,
         source: name,
       });
-      if (ded.grantClue) this.addClue(pid, ded.grantClue);
+      if (!refuted && ded.grantClue) this.addClue(pid, ded.grantClue);
+      if (refuted && ded.refutationEffects?.grantClue) this.addClue(pid, ded.refutationEffects.grantClue);
     }
-    this.lastResultOf.set(clientId, ded.result);
+    this.lastResultOf.set(clientId, resultText);
     // truth never shown
     return { ok: true as const };
+  }
+
+  /** Drop participants who left the board location — sessions are same-room only. */
+  private pruneBoardParticipants(board: BoardSession) {
+    for (const pid of [...board.participantIds]) {
+      if (this.locationOf.get(pid) !== board.locationId) board.participantIds.delete(pid);
+    }
   }
 
   private resolveUseItem(clientId: string, itemId: string, useOnId: string, targetId?: string) {
@@ -1674,6 +1794,8 @@ export class TurnEngine {
       ...t.item,
       inspectText: t.item.inspectText,
       consumable: t.item.consumable,
+      trackHeldRounds: t.item.trackHeldRounds,
+      onHeldRounds: t.item.onHeldRounds,
       useOn: t.item.useOn,
     });
     if (t.grantState) this.addState(clientId, {
@@ -2187,12 +2309,19 @@ export class TurnEngine {
           const n = d.requiresAnyClueIds.filter((id) => onBoard.has(id)).length;
           available = n >= (d.requiresClueCount ?? 1);
         }
+        const refuted = Boolean(
+          d.refutedByClueIds?.length && d.refutedByClueIds.some((id) => onBoard.has(id)),
+        );
+        // Blocked when refuted with no refutation path; otherwise still available (refutation path).
+        if (refuted && !d.refutationResult) available = false;
         return {
           id: d.id,
           title: d.title,
           available: Boolean(board?.active && available),
+          refuted: refuted || undefined,
           presented: Boolean(presented),
           presentedByName: presented?.byName,
+          presentedByCharacterId: presented?.byCharacterId ?? null,
         };
       });
     return {

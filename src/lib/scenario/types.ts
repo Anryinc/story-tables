@@ -104,6 +104,8 @@ export type TimelineMarker = {
   id: string;
   /** Round to fire. Omit (or set whenReady) for condition-only world events. */
   atRound?: number;
+  /** Fire when round equals the value of this counter (movable deadline). */
+  atRoundFromCounter?: string;
   title: string;
   body: string;
   scope: EventScope;

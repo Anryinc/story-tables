@@ -531,8 +531,12 @@ export function PlayConsole({
                         {d.presented
                           ? `Уже названо${d.presentedByName ? `: ${d.presentedByName}` : ""}`
                           : d.available
-                            ? "Можно предложить"
-                            : "Не хватает улик или условий"}
+                            ? d.refuted
+                              ? "Есть опровергающие улики на доске — вывод всё ещё можно предложить"
+                              : "Можно предложить"
+                            : d.refuted
+                              ? "Опровергнуто уликами на доске"
+                              : "Не хватает улик или условий"}
                       </p>
                       {!d.presented && d.available && board.isParticipant && !room.eliminated ? (
                         <button

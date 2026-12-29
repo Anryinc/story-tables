@@ -182,14 +182,19 @@ const office = table.snapshotFor("p2");
 check(office.myLocationId === "office", "проводник не в кассе");
 check(office.myItems.some((i) => i.id === "corridor_key"), "ключ не выдали");
 
-act(table, {
-  host: { type: "wait" },
-  p2: { type: "move", toLocationId: "hall" },
-  p3: { type: "give", itemId: "left_glove", toClientId: "host" },
-});
+// give is a free phone action (same-location trade) — does not consume the round slot
+{
+  const r = table.submitIntent("p3", { type: "give", itemId: "left_glove", toClientId: "host" });
+  if (!r.ok) fails.push(`p3 give: ${r.error}`);
+}
 check(table.snapshotFor("host").myItems.some((i) => i.id === "left_glove"), "перчатку не передали");
 check(!table.snapshotFor("p3").myItems.some((i) => i.id === "left_glove"), "перчатка осталась у обоих");
 
+act(table, {
+  host: { type: "wait" },
+  p2: { type: "move", toLocationId: "hall" },
+  p3: { type: "wait" },
+});
 act(table, {
   host: { type: "wait" },
   p2: { type: "move", toLocationId: "corridor" },
