@@ -29,7 +29,6 @@ function framedBox(pin: SceneHotspot): { left: number; top: number; w: number; h
   const scale = pin.framing?.scale ?? 1;
   const w = pin.w * scale;
   const h = pin.h * scale;
-  // Keep the same anchor point (bottom-center of original box by default)
   const anchor = pin.framing?.anchor ?? "bottom";
   let left = pin.x - (w - pin.w) / 2;
   let top = pin.y;
@@ -49,10 +48,6 @@ function isFullLength(url?: string): boolean {
   );
 }
 
-/**
- * Share of the source image kept from the top, so the head stays in frame.
- * Waist portraits already end near the hips: half shows the authored portrait.
- */
 function visibleFraction(crop: SceneFraming["crop"] | undefined, url?: string): number {
   if (!crop || crop === "full") return 1;
   const full = isFullLength(url);
@@ -61,7 +56,6 @@ function visibleFraction(crop: SceneFraming["crop"] | undefined, url?: string): 
   return full ? 0.32 : 0.44;
 }
 
-/** Tight crops are drawn larger so a close-up or bust reads nearer than a half figure. */
 function cropZoom(crop: SceneFraming["crop"] | undefined): number {
   if (crop === "closeup") return 1.85;
   if (crop === "bust") return 1.32;
@@ -72,16 +66,47 @@ function cropZoom(crop: SceneFraming["crop"] | undefined): number {
 const figureShadow =
   "drop-shadow(0 10px 8px rgba(0,0,0,0.55)) drop-shadow(0 2px 2px rgba(0,0,0,0.4))";
 
+function PinCaption({
+  label,
+  box,
+  emphasize,
+}: {
+  label: string;
+  box: { left: number; top: number; w: number; h: number };
+  emphasize?: boolean;
+}) {
+  const bottom = box.top + box.h;
+  return (
+    <span
+      className={emphasize ? "scene-pin-label scene-pin-label--emphasize" : "scene-pin-label"}
+      style={{
+        position: "absolute",
+        left: `${box.left + box.w / 2}%`,
+        top: `${Math.min(98, bottom + 1.2)}%`,
+        transform: "translateX(-50%)",
+        pointerEvents: "none",
+        zIndex: 25,
+      }}
+    >
+      {label}
+    </span>
+  );
+}
+
 function CroppedFigure({
   pin,
   box,
   visible,
   onClick,
+  showLabel,
+  emphasize,
 }: {
   pin: SceneHotspot;
   box: { left: number; top: number; w: number; h: number };
   visible: number;
   onClick: () => void;
+  showLabel: boolean;
+  emphasize?: boolean;
 }) {
   const [aspect, setAspect] = useState(0.75);
   const zoom = cropZoom(pin.framing?.crop);
@@ -90,7 +115,6 @@ function CroppedFigure({
   const anchor = pin.framing?.anchor ?? "bottom";
   const pinBottom = box.top + box.h;
   const pinCenterY = box.top + box.h / 2;
-  // Clip width is a % of scene width. Height follows the kept slice of the image.
   const clipAspect = aspect / visible;
 
   const place =
@@ -109,43 +133,46 @@ function CroppedFigure({
           };
 
   return (
-    <button
-      type="button"
-      aria-label={pin.label}
-      onClick={onClick}
-      style={{
-        position: "absolute",
-        width: `${clipW}%`,
-        aspectRatio: `${clipAspect}`,
-        height: "auto",
-        padding: 0,
-        border: "none",
-        background: "transparent",
-        cursor: "pointer",
-        overflow: "hidden",
-        zIndex: pin.framing?.zIndex ?? 1,
-        ...place,
-      }}
-    >
-      <img
-        src={pin.image}
-        alt=""
-        onLoad={(e) => {
-          const img = e.currentTarget;
-          if (img.naturalWidth > 0 && img.naturalHeight > 0) {
-            setAspect(img.naturalWidth / img.naturalHeight);
-          }
-        }}
+    <>
+      <button
+        type="button"
+        aria-label={pin.label}
+        onClick={onClick}
         style={{
-          width: "100%",
+          position: "absolute",
+          width: `${clipW}%`,
+          aspectRatio: `${clipAspect}`,
           height: "auto",
-          display: "block",
-          pointerEvents: "none",
-          transform: pin.framing?.flipX ? "scaleX(-1)" : undefined,
-          filter: figureShadow,
+          padding: 0,
+          border: "none",
+          background: "transparent",
+          cursor: "pointer",
+          overflow: "hidden",
+          zIndex: pin.framing?.zIndex ?? 1,
+          ...place,
         }}
-      />
-    </button>
+      >
+        <img
+          src={pin.image}
+          alt=""
+          onLoad={(e) => {
+            const img = e.currentTarget;
+            if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+              setAspect(img.naturalWidth / img.naturalHeight);
+            }
+          }}
+          style={{
+            width: "100%",
+            height: "auto",
+            display: "block",
+            pointerEvents: "none",
+            transform: pin.framing?.flipX ? "scaleX(-1)" : undefined,
+            filter: figureShadow,
+          }}
+        />
+      </button>
+      {showLabel && pin.label ? <PinCaption label={pin.label} box={box} emphasize={emphasize} /> : null}
+    </>
   );
 }
 
@@ -155,16 +182,33 @@ export function LocationScene({
   hotspots,
   onInspect,
   onTalk,
+  onPresence,
+  showLabels = true,
+  labelMode = "all",
+  emphasize = false,
 }: {
   image?: string | null;
   title?: string | null;
   hotspots?: SceneHotspot[];
   onInspect: (inspectId: string) => void;
   onTalk: (pin: SceneHotspot) => void;
+  onPresence?: (presenceId: string) => void;
+  /** Show caption labels under pins. */
+  showLabels?: boolean;
+  /** all = every pin; people = NPC/presence only (inspect list covers the rest). */
+  labelMode?: "all" | "people";
+  /** Stronger spark pulse for early rounds / onboarding. */
+  emphasize?: boolean;
 }) {
   const pins = [...(hotspots ?? [])].sort(
     (a, b) => (a.framing?.zIndex ?? 0) - (b.framing?.zIndex ?? 0),
   );
+  const sparkClass = emphasize ? "spark spark-pulse" : "spark";
+  const pinWantsLabel = (pin: SceneHotspot) => {
+    if (!showLabels || !pin.label) return false;
+    if (labelMode === "all") return true;
+    return pin.kind === "npc" || Boolean(pin.presenceId);
+  };
   if (!image && pins.length === 0) return null;
   return (
     <div
@@ -213,6 +257,7 @@ export function LocationScene({
           const cropped = Boolean(pin.framing) && visible < 0.999;
           const activate = () => {
             if (pin.kind === "npc") onTalk(pin);
+            else if (pin.presenceId) onPresence?.(pin.presenceId);
             else if (pin.inspectId) onInspect(pin.inspectId);
           };
           if (pin.image && cropped) {
@@ -223,78 +268,91 @@ export function LocationScene({
                 box={box}
                 visible={visible}
                 onClick={activate}
+                showLabel={pinWantsLabel(pin)}
+                emphasize={emphasize}
               />
             );
           }
           return (
-            <button
-              key={pin.id}
-              type="button"
-              aria-label={pin.label}
-              onClick={activate}
-              style={{
-                position: "absolute",
-                left: `${box.left}%`,
-                top: `${box.top}%`,
-                width: `${box.w}%`,
-                height: `${box.h}%`,
-                padding: 0,
-                border: "none",
-                background: "transparent",
-                cursor: "pointer",
-                zIndex: pin.framing?.zIndex ?? 1,
-              }}
-            >
-              {pin.image ? (
-                <img
-                  src={pin.image}
-                  alt=""
-                  style={{
-                    width: "100%",
-                    height: "100%",
-                    objectFit: pin.framing ? "contain" : objectFit(pin.framing),
-                    objectPosition: objectPosition(pin.framing),
-                    display: "block",
-                    pointerEvents: "none",
-                    transform: pin.framing?.flipX ? "scaleX(-1)" : undefined,
-                    filter: figureShadow,
-                  }}
-                />
+            <span key={pin.id} style={{ display: "contents" }}>
+              <button
+                type="button"
+                aria-label={pin.label}
+                onClick={activate}
+                style={{
+                  position: "absolute",
+                  left: `${box.left}%`,
+                  top: `${box.top}%`,
+                  width: `${box.w}%`,
+                  height: `${box.h}%`,
+                  padding: 0,
+                  border: "none",
+                  background: "transparent",
+                  cursor: "pointer",
+                  zIndex: pin.framing?.zIndex ?? 1,
+                }}
+              >
+                {pin.image ? (
+                  <img
+                    src={pin.image}
+                    alt=""
+                    style={{
+                      width: "100%",
+                      height: "100%",
+                      objectFit: pin.framing ? "contain" : objectFit(pin.framing),
+                      objectPosition: objectPosition(pin.framing),
+                      display: "block",
+                      pointerEvents: "none",
+                      transform: pin.framing?.flipX ? "scaleX(-1)" : undefined,
+                      filter: figureShadow,
+                    }}
+                  />
+                ) : null}
+              </button>
+              {pinWantsLabel(pin) ? (
+                <PinCaption label={pin.label} box={box} emphasize={emphasize} />
               ) : null}
-            </button>
+            </span>
           );
         }
         const cx = pin.x + pin.w / 2;
         const cy = pin.y + pin.h / 2;
+        const inspectBox = { left: pin.x, top: pin.y, w: pin.w, h: pin.h };
         return (
-          <button
-            key={pin.id}
-            type="button"
-            aria-label={pin.label}
-            onClick={() => {
-              if (pin.inspectId) onInspect(pin.inspectId);
-            }}
-            style={{
-              position: "absolute",
-              left: `${cx}%`,
-              top: `${cy}%`,
-              width: 56,
-              height: 56,
-              transform: "translate(-50%, -50%)",
-              padding: 0,
-              border: "none",
-              background: "transparent",
-              display: "grid",
-              placeItems: "center",
-              cursor: "pointer",
-              zIndex: pin.framing?.zIndex ?? 1,
-            }}
-          >
-            <span
-              className="spark"
-              style={{ animationDelay: `${(index % 7) * 0.28}s` }}
-            />
-          </button>
+          <span key={pin.id} style={{ display: "contents" }}>
+            <button
+              type="button"
+              aria-label={pin.label}
+              onClick={() => {
+                if (pin.presenceId) onPresence?.(pin.presenceId);
+                else if (pin.inspectId) onInspect(pin.inspectId);
+              }}
+              style={{
+                position: "absolute",
+                left: `${cx}%`,
+                top: `${cy}%`,
+                width: 56,
+                height: 56,
+                transform: "translate(-50%, -50%)",
+                padding: 0,
+                border: "none",
+                background: "transparent",
+                display: "grid",
+                placeItems: "center",
+                cursor: "pointer",
+                zIndex: pin.framing?.zIndex ?? 1,
+              }}
+            >
+              <span className={sparkClass} style={{ animationDelay: `${(index % 7) * 0.28}s` }} />
+            </button>
+            {pinWantsLabel(pin) ? (
+              <PinCaption
+                label={pin.label}
+                box={{ ...inspectBox, top: cy - 2, h: 4 }}
+                emphasize={emphasize}
+              />
+            ) : null}
+          </span>
         );
       })}
     </div>

@@ -234,6 +234,9 @@ export function PlayPage() {
           onTalk={(npcId, optionId) =>
             send({ t: "talk", clientId, npcId, optionId })
           }
+          onPresence={(presenceId) =>
+            send({ t: "openEncounter", clientId, presenceId })
+          }
           onShare={(memoryId, to) => send({ t: "shareMemory", clientId, memoryId, to })}
           onClear={() => send({ t: "clearIntent", clientId })}
         />

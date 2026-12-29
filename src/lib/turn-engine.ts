@@ -257,6 +257,10 @@ export class TurnEngine {
         name: c.name,
         givenName: c.givenName,
         blurb: c.blurb,
+        briefing: c.briefing || c.blurb,
+        personalGoal: c.secretObjective
+          ? { title: c.secretObjective.title, body: c.secretObjective.body }
+          : undefined,
         pathway:
           path && seq ? `${path.nameRu} · C${seq.rank} · ${seq.nameRu}` : undefined,
         abilities,
@@ -428,10 +432,38 @@ export class TurnEngine {
       this.emit();
       return { ok: true as const };
     }
+    if (intent.type === "share") {
+      const clue = (this.cluesOf.get(clientId) ?? []).find((c) => c.id === intent.clueId);
+      if (!clue) return { ok: false as const, error: "Действие недоступно: нет такой улики" };
+      const loc = this.locationOf.get(clientId);
+      if (!loc) return { ok: false as const, error: "Действие недоступно: вы нигде" };
+      const others = this.players().filter(
+        (s) => s.clientId !== clientId && this.locationOf.get(s.clientId) === loc,
+      );
+      if (!others.length)
+        return {
+          ok: false as const,
+          error: "Действие недоступно: рядом никого — покажите улику, когда кто-то будет в этой локации",
+        };
+      this.intents.set(clientId, intent);
+      this.emit();
+      if (this.activePlayers().every((s) => this.intents.has(s.clientId))) this.resolveRound();
+      return { ok: true as const };
+    }
     const ok = this.actionsFor(clientId).some(
       (a) => intentKey(a.intent) === intentKey(intent),
     );
-    if (!ok) return { ok: false as const, error: "Действие недоступно" };
+    if (!ok) {
+      if (this.pendingEncounter.get(clientId))
+        return { ok: false as const, error: "Действие недоступно: сначала завершите встречу" };
+      if (intent.type === "move")
+        return { ok: false as const, error: "Действие недоступно: этот путь закрыт или недоступен" };
+      if (intent.type === "inspect")
+        return { ok: false as const, error: "Действие недоступно: осмотр уже сделан или точка недоступна" };
+      if (intent.type === "ability")
+        return { ok: false as const, error: "Действие недоступно: сила на перезарядке или условия не выполнены" };
+      return { ok: false as const, error: "Действие недоступно: сейчас нельзя" };
+    }
     if (intent.type === "ability") {
       const until = this.abilityCooldown.get(clientId)?.get(intent.abilityId);
       if (until != null && until >= this.round) {
@@ -482,6 +514,44 @@ export class TurnEngine {
     if (!seat?.characterId) return { ok: false as const, error: "Нужна роль" };
     if (intent.type === "inspect") this.resolveInspect(clientId, intent.targetId);
     else this.resolveTalk(clientId, intent.npcId, intent.optionId);
+    this.afterStateChange();
+    this.emit();
+    return { ok: true as const };
+  }
+
+  /** Re-open a choice encounter that is still gated open at the player's location. */
+  openEncounter(clientId: string, presenceId: string) {
+    if (this.phase !== "planning") return { ok: false as const, error: "Нельзя" };
+    const seat = this.seats.find((s) => s.clientId === clientId);
+    if (!seat?.characterId) return { ok: false as const, error: "Нужна роль" };
+    if (this.pendingEncounter.get(clientId)?.presenceId === presenceId)
+      return { ok: true as const };
+    const loc = this.locationOf.get(clientId);
+    if (!loc) return { ok: false as const, error: "Вы нигде" };
+    const presence = (this.graph.locations[loc]?.presences ?? []).find((p) => p.id === presenceId);
+    if (!presence) return { ok: false as const, error: "Нет встречи здесь" };
+    const ctx = this.gateCtx(clientId);
+    if (!gateOpen(presence, this.flags, ctx))
+      return { ok: false as const, error: "Встреча сейчас недоступна" };
+    const openChoices =
+      presence.choices?.filter((c) => gateOpen(c, this.flags, ctx)).map((c) => ({
+        id: c.id,
+        label: c.label,
+      })) ?? [];
+    if (!openChoices.some((c) => c.id === "__flee")) {
+      openChoices.push({ id: "__flee", label: "Отойти" });
+    }
+    const blockedHint =
+      openChoices.length === 1 && openChoices[0]?.id === "__flee"
+        ? " Сейчас нет подходящего действия — отойдите или вернитесь с нужным предметом / ролью."
+        : "";
+    this.pendingEncounter.set(clientId, {
+      presenceId: presence.id,
+      title: presence.title,
+      body: presence.body + blockedHint,
+      choices: openChoices,
+    });
+    this.pushPopup(clientId, presence.title, presence.body + blockedHint, this.round, undefined, "encounter");
     this.afterStateChange();
     this.emit();
     return { ok: true as const };
@@ -1435,11 +1505,20 @@ export class TurnEngine {
     if (!gateOpen(use, this.flags, this.gateCtx(clientId)))
       return { ok: false as const, error: "Условия не выполнены" };
     const loc = this.locationOf.get(clientId);
-    if (use.targetKind === "location") {
-      const tid = use.targetId ?? targetId ?? loc;
-      if (tid !== (use.targetId ?? tid)) return { ok: false as const, error: "Не та локация" };
-      if (use.targetId && use.targetId !== loc && use.targetId !== tid)
-        return { ok: false as const, error: "Не та локация" };
+    if (use.targetKind === "location" && use.targetId) {
+      if (loc !== use.targetId)
+        return {
+          ok: false as const,
+          error: `Действие недоступно: используйте в локации «${locationName(this.graph, use.targetId)}»`,
+        };
+    }
+    if (use.targetKind === "npc" && use.targetId) {
+      const here = (this.graph.locations[loc ?? ""]?.npcs ?? []).some((n) => n.id === use.targetId);
+      if (!here)
+        return {
+          ok: false as const,
+          error: "Действие недоступно: нужный человек не в этой локации",
+        };
     }
     this.applyContentEffects(clientId, {
       setFlags: use.setFlags,
@@ -1471,21 +1550,48 @@ export class TurnEngine {
     return { ok: true as const };
   }
 
+  private findPresence(presenceId: string) {
+    for (const loc of Object.values(this.graph.locations)) {
+      const hit = (loc.presences ?? []).find((p) => p.id === presenceId);
+      if (hit) return { presence: hit, locationId: loc.id };
+    }
+    return null;
+  }
+
   private resolveEncounterChoice(clientId: string, presenceId: string, choiceId: string) {
     const pending = this.pendingEncounter.get(clientId);
     if (!pending || pending.presenceId !== presenceId)
       return { ok: false as const, error: "Нет встречи" };
-    const loc = this.locationOf.get(clientId);
-    const presence = loc
-      ? (this.graph.locations[loc]?.presences ?? []).find((p) => p.id === presenceId)
-      : undefined;
+    const found = this.findPresence(presenceId);
+    const presence = found?.presence;
+    // Built-in flee when author left no open choices, or player picks __flee.
+    if (choiceId === "__flee") {
+      this.pendingEncounter.delete(clientId);
+      const reply = "Вы осторожно отступаете, не ввязываясь.";
+      this.pushPopup(clientId, presence?.title ?? pending.title, reply, this.round);
+      this.lastResultOf.set(clientId, reply);
+      return { ok: true as const };
+    }
     const choice = presence?.choices?.find((c) => c.id === choiceId);
-    if (!choice) return { ok: false as const, error: "Нет выбора" };
-    if (!gateOpen(choice, this.flags, this.gateCtx(clientId)))
-      return { ok: false as const, error: "Нельзя" };
+    if (!choice) {
+      return {
+        ok: false as const,
+        error: presence
+          ? "Этот выбор больше недоступен"
+          : "Встреча устарела — отойдите или обновите сцену",
+      };
+    }
+    const ctx = this.gateCtx(clientId);
+    if (!gateOpen(choice, this.flags, ctx)) {
+      if (choice.requiresItemId && !ctx.itemIds?.has(choice.requiresItemId))
+        return { ok: false as const, error: "Нужен подходящий предмет" };
+      if (choice.requiresCharacterId && ctx.characterId !== choice.requiresCharacterId)
+        return { ok: false as const, error: "Это действие доступно другой роли" };
+      return { ok: false as const, error: "Условия для этого выбора не выполнены" };
+    }
     if (choice.requiresItemId) {
       if (!(this.itemsOf.get(clientId) ?? []).some((i) => i.id === choice.requiresItemId))
-        return { ok: false as const, error: "Нужен предмет" };
+        return { ok: false as const, error: "Нужен подходящий предмет" };
     }
     this.applyContentEffects(clientId, choice);
     if (choice.consumeItem && choice.requiresItemId) {
@@ -1944,16 +2050,26 @@ export class TurnEngine {
       if (p.once !== false && seen.has(p.id)) continue;
       if (p.choices?.length || p.trigger === "choice") {
         seen.add(p.id);
+        const openChoices =
+          p.choices?.filter((c) => gateOpen(c, this.flags, ctx)).map((c) => ({
+            id: c.id,
+            label: c.label,
+          })) ?? [];
+        // Always offer a way out so encounters never dead-end.
+        if (!openChoices.some((c) => c.id === "__flee")) {
+          openChoices.push({ id: "__flee", label: "Отойти" });
+        }
+        const blockedHint =
+          openChoices.length === 1 && openChoices[0]?.id === "__flee"
+            ? " Сейчас нет подходящего действия — отойдите или вернитесь с нужным предметом / ролью."
+            : "";
         this.pendingEncounter.set(clientId, {
           presenceId: p.id,
           title: p.title,
-          body: p.body,
-          choices: p.choices?.filter((c) => gateOpen(c, this.flags, ctx)).map((c) => ({
-            id: c.id,
-            label: c.label,
-          })) ?? [],
+          body: p.body + blockedHint,
+          choices: openChoices,
         });
-        this.pushPopup(clientId, p.title, p.body, this.round, undefined, "encounter");
+        this.pushPopup(clientId, p.title, p.body + blockedHint, this.round, undefined, "encounter");
         continue;
       }
       seen.add(p.id);
@@ -2014,6 +2130,8 @@ export class TurnEngine {
           label: `Встреча: ${c.label}`,
         });
       }
+      // Encounter must be resolved before leaving or taking other round actions.
+      return opts;
     }
     for (const e of availableExits(this.graph, loc, this.flags, ctx)) {
       if (this.isLocationLocked(e.to)) continue;
@@ -2123,12 +2241,29 @@ export class TurnEngine {
       for (const use of item.useOn ?? []) {
         if (!gateOpen(use, this.flags, ctx)) continue;
         const targetId = use.targetId ?? (use.targetKind === "location" ? loc : undefined);
+        if (use.targetKind === "location" && use.targetId && use.targetId !== loc) {
+          // Not here — still list with where-to-go, but as wait-style hint via detail only when valid.
+          // Show only when player is in the right place to avoid "Хозяину" with no target on screen.
+          continue;
+        }
+        if (use.targetKind === "npc" && use.targetId) {
+          const hereNpc = (this.graph.locations[loc]?.npcs ?? []).some((n) => n.id === use.targetId);
+          if (!hereNpc) continue;
+        }
+        const where =
+          use.targetKind === "location" && use.targetId
+            ? ` · здесь: ${locationName(this.graph, use.targetId)}`
+            : use.targetKind === "npc" && use.targetId
+              ? " · с тем, кто рядом"
+              : "";
         opts.push({
           id: `use_item:${item.id}:${use.id}:${targetId ?? ""}`,
           intent: { type: "use_item", itemId: item.id, useOnId: use.id, targetId },
-          label: `${item.title}: ${use.label}`,
+          label: `${item.title}: ${use.label}${where}`,
         });
       }
+      // Hints for uses that need another place — listed under bag UI via item.useOn; engine keeps actions valid-only.
+      
     }
 
     return opts;
@@ -2261,20 +2396,28 @@ export class TurnEngine {
       canSkip: clientId === this.hostClientId,
       deductionBoard: this.deductionBoardFor(clientId),
       hostBoards: clientId === this.hostClientId ? this.hostBoardsView() : undefined,
+      caseHowEnds:
+        this.phase === "lobby"
+          ? undefined
+          : "Дело закрывается, когда группа предложит решающий вывод на Доске или истечёт срок на шкале раундов — у каждой роли своя личная цель.",
     };
   }
 
   private characterOptionsFor(clientId: string): CharacterOption[] {
     const all = this.characterOptions();
     if (this.phase === "lobby") {
-      // Lobby: public pick card only — no secretObjective (never on CharacterOption).
-      return all;
+      // Lobby: public pick card only — no personal goal / full briefing.
+      return all.map((c) => ({
+        ...c,
+        briefing: undefined,
+        personalGoal: undefined,
+      }));
     }
     const mine = this.seats.find((s) => s.clientId === clientId)?.characterId;
     return all.map((c) =>
       c.id === mine
         ? c
-        : { ...c, blurb: "", abilities: [] },
+        : { ...c, blurb: "", briefing: undefined, personalGoal: undefined, abilities: [] },
     );
   }
 
@@ -2308,12 +2451,31 @@ export class TurnEngine {
           (p) => p.deductionId === d.id && p.locationId === loc,
         );
         let available = gateOpen(d, this.flags, ctx);
-        if (available && d.requiresClueIds?.length) {
-          available = d.requiresClueIds.every((id) => onBoard.has(id));
+        let progress: { have: number; need: number } | undefined;
+        let progressHint: string | undefined;
+        if (d.requiresClueIds?.length) {
+          const have = d.requiresClueIds.filter((id) => onBoard.has(id)).length;
+          const need = d.requiresClueIds.length;
+          progress = { have, need };
+          if (have < need) {
+            available = false;
+            progressHint = `улик на доске: ${have} из ${need}`;
+          }
         }
-        if (available && d.requiresAnyClueIds?.length) {
-          const n = d.requiresAnyClueIds.filter((id) => onBoard.has(id)).length;
-          available = n >= (d.requiresClueCount ?? 1);
+        if (d.requiresAnyClueIds?.length) {
+          const have = d.requiresAnyClueIds.filter((id) => onBoard.has(id)).length;
+          const need = d.requiresClueCount ?? 1;
+          progress = { have: Math.min(have, need), need };
+          if (have < need) {
+            available = false;
+            progressHint = `улик нужного рода: ${have} из ${need}`;
+          }
+        }
+        if (!gateOpen(d, this.flags, ctx)) {
+          available = false;
+          progressHint = progressHint
+            ? `${progressHint}; также нужны другие условия (событие или место)`
+            : "Нужны другие условия (событие, раунд или место)";
         }
         const refuted = Boolean(
           d.refutedByClueIds?.length && d.refutedByClueIds.some((id) => onBoard.has(id)),
@@ -2328,6 +2490,8 @@ export class TurnEngine {
           presented: Boolean(presented),
           presentedByName: presented?.byName,
           presentedByCharacterId: presented?.byCharacterId ?? null,
+          progress,
+          progressHint: board?.active ? progressHint : undefined,
         };
       });
     return {
@@ -2432,11 +2596,18 @@ export class TurnEngine {
           break;
         }
       }
+      const linkId = pin.linkNodeId;
+      const presenceHit = linkId
+        ? (this.graph.locations[loc]?.presences ?? []).find((p) => p.id === linkId)
+        : undefined;
+      const presenceOk = Boolean(presenceHit) && gateOpen(presenceHit!, this.flags, ctx);
       const inspectId =
-        pin.interaction === "inspect" ? pin.linkNodeId : undefined;
+        pin.interaction === "inspect" && !presenceHit ? pin.linkNodeId : undefined;
       const npcId = pin.interaction === "talk" ? pin.linkNodeId : undefined;
+      const presenceId = presenceHit && presenceOk ? presenceHit.id : undefined;
       if (inspectId && !openInspect.has(inspectId)) continue;
       if (npcId && !openNpcs.has(npcId)) continue;
+      if (presenceHit && !presenceId && !inspectId && !npcId) continue;
       const raw = npcId
         ? availableNpcs(this.graph, loc, this.flags, open, this.npcRuntime, ctx).find((n) => n.id === npcId)
         : undefined;
@@ -2445,7 +2616,7 @@ export class TurnEngine {
         : undefined;
       hotspots.push({
         id: pin.id,
-        label: pin.label ?? "",
+        label: pin.label ?? presenceHit?.title ?? "",
         image: url ?? npc?.portraitUrl,
         x: pin.x,
         y: pin.y,
@@ -2454,7 +2625,8 @@ export class TurnEngine {
         kind: npcId ? "npc" : "inspect",
         inspectId,
         npcId,
-        intro: npc?.intro,
+        presenceId,
+        intro: npc?.intro ?? presenceHit?.body,
         talkOptions: npc
           ? availableTalkOptions(npc, this.flags, used, this.oathedNpcs.has(npc.id), ctx).map((o) => ({
               id: o.id,

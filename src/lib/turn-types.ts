@@ -159,6 +159,10 @@ export type CharacterOption = {
   /** Личное имя. Пустое на карточке рисуется прочерком. */
   givenName?: string;
   blurb: string;
+  /** Краткая вводная для игрока (если задана — вместо blurb в деле). */
+  briefing?: string;
+  /** Личная цель персонажа на партию. */
+  personalGoal?: { title: string; body: string };
   /** Путь и последовательность, если заданы. */
   pathway?: string;
   abilities: CharacterAbilityLine[];
@@ -181,6 +185,8 @@ export type SceneHotspot = {
   talkOptions?: { id: string; label: string; veracity?: "truth" | "lie" }[];
   pathway?: string;
   framing?: SceneFraming;
+  /** Entity encounter presence (inspect/talk routes to encounter when wired). */
+  presenceId?: string;
 };
 
 export type PartySeatView = {
@@ -245,6 +251,9 @@ export type BoardDeductionView = {
   presented: boolean;
   presentedByName?: string;
   presentedByCharacterId?: string | null;
+  /** Soft progress toward unlocking (no truth leak). */
+  progress?: { have: number; need: number };
+  progressHint?: string;
 };
 
 export type BoardLogView = {
@@ -329,4 +338,6 @@ export type TurnSnapshot = {
   deductionBoard?: DeductionBoardView | null;
   /** Host-only: all active boards without private slices. */
   hostBoards?: HostBoardView[];
+  /** One sentence: how the case ends (spoiler-free framing). */
+  caseHowEnds?: string;
 };

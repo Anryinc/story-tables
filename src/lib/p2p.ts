@@ -9,6 +9,7 @@ export type GuestMsg =
   | { t: "start"; clientId: string }
   | { t: "intent"; clientId: string; intent: ActionIntent }
   | { t: "talk"; clientId: string; npcId: string; optionId: string }
+  | { t: "openEncounter"; clientId: string; presenceId: string }
   | { t: "shareMemory"; clientId: string; memoryId: string; to: string }
   | { t: "clearIntent"; clientId: string }
   | { t: "dismissPopup"; clientId: string; popupId: string };

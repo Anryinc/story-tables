@@ -203,6 +203,9 @@ export function TablePage() {
           optionId: msg.optionId,
         });
         result = { t: "actionResult", ok: r.ok, error: r.error };
+      } else if (msg.t === "openEncounter") {
+        const r = current.openEncounter(msg.clientId, msg.presenceId);
+        result = { t: "actionResult", ok: r.ok, error: r.error };
       } else if (msg.t === "intent") {
         const r = current.submitIntent(msg.clientId, msg.intent);
         result = { t: "actionResult", ok: r.ok, error: r.error };
@@ -556,6 +559,12 @@ export function TablePage() {
                     npcId,
                     optionId,
                   });
+                  pushAll();
+                }}
+                onPresence={(presenceId) => {
+                  const r = engineRef.current?.openEncounter(clientId, presenceId);
+                  if (r && !r.ok) setErr(r.error ?? "Ошибка");
+                  else setErr(null);
                   pushAll();
                 }}
                 onShare={(memoryId, to) => {

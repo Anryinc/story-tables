@@ -127,3 +127,54 @@ button {
     box-shadow: 0 0 16px 5px rgba(243, 235, 224, 0.3);
   }
 }
+
+.spark-pulse {
+  width: 18px;
+  height: 18px;
+  animation: spark-pulse-strong 1.6s ease-in-out infinite;
+}
+
+@keyframes spark-pulse-strong {
+  0%,
+  100% {
+    opacity: 0.45;
+    transform: scale(0.9);
+    box-shadow: 0 0 10px 3px rgba(243, 235, 224, 0.35);
+  }
+  50% {
+    opacity: 0.85;
+    transform: scale(1.25);
+    box-shadow: 0 0 22px 8px rgba(196, 165, 116, 0.45);
+  }
+}
+
+.scene-pin-label {
+  font-size: 10px;
+  line-height: 1.2;
+  color: rgba(243, 235, 224, 0.88);
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9);
+  max-width: 28%;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.scene-pin-label--emphasize {
+  font-size: 11px;
+  color: var(--paper);
+  font-weight: 600;
+}
+
+.play-console-tabs {
+  display: flex;
+  gap: 4px;
+  overflow-x: auto;
+  flex-wrap: nowrap;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.play-console-tabs::-webkit-scrollbar {
+  display: none;
+}
