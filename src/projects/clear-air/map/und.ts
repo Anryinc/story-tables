@@ -29,8 +29,8 @@ export const und: Part = {
         mapX: 34,
         mapY: 18,
         sceneObjects: [
-      pinEntity("pin_und_old_collector_ent_sewer_lord_0", "pr_ent_sewer_lord_und_old_collector", "ent_sewer_lord", "/clear-air/entity/ent_sewer_lord.png", 58, 54, {"crop": "full", "scale": 0.88, "anchor": "bottom", "zIndex": 2, "flipX": true}, { hideIfFlag: "sewer_lord_allied" }),
-      pinEntity("pin_und_old_collector_ent_sewer_lord_1", "pr_ent_sewer_lord_und_old_collector", "ent_sewer_lord", "/clear-air/entity/ent_sewer_lord.png", 52, 56, {"crop": "half", "scale": 1.25, "anchor": "bottom", "zIndex": 4, "flipX": false}, { requiresFlag: "sewer_lord_attacking", hideIfFlag: "sewer_lord_allied" }),
+      pinEntity("pin_und_old_collector_ent_sewer_lord_0", "pr_ent_sewer_lord_und_old_collector", "Хозяин коллектора", "/clear-air/entity/ent_sewer_lord.png", 58, 54, {"crop": "full", "scale": 0.88, "anchor": "bottom", "zIndex": 2, "flipX": true}, { hideIfFlag: "sewer_lord_allied" }),
+      pinEntity("pin_und_old_collector_ent_sewer_lord_1", "pr_ent_sewer_lord_und_old_collector", "Хозяин коллектора", "/clear-air/entity/ent_sewer_lord.png", 52, 56, {"crop": "half", "scale": 1.25, "anchor": "bottom", "zIndex": 4, "flipX": false}, { requiresFlag: "sewer_lord_attacking", hideIfFlag: "sewer_lord_allied" }),
         ],
       },
       70,
@@ -99,7 +99,7 @@ export const und: Part = {
         mapX: 34,
         mapY: 46,
         sceneObjects: [
-      pinEntity("pin_und_resonator_chamber_ent_glass_choir_0", "pr_ent_glass_choir_und_resonator_chamber", "ent_glass_choir", "/clear-air/entity/ent_glass_choir.png", 50, 48, {"crop": "full", "scale": 1.05, "anchor": "center", "zIndex": 1, "flipX": false}, {}),
+      pinEntity("pin_und_resonator_chamber_ent_glass_choir_0", "pr_ent_glass_choir_und_resonator_chamber", "Стеклянный хор", "/clear-air/entity/ent_glass_choir.png", 50, 48, {"crop": "full", "scale": 1.05, "anchor": "center", "zIndex": 1, "flipX": false}, {}),
       pinNpc("pin_und_resonator_chamber_npc_crane_1", "npc_crane", "Доктор Элеонора Крейн", 26, 58, {"crop": "half", "scale": 1.0, "anchor": "bottom", "zIndex": 3, "flipX": false}, { minRound: 16, url: "/clear-air/npc/npc_crane_revealed.png" }),
       pinNpc("pin_und_resonator_chamber_npc_orderly_2", "npc_orderly", "Ганс Мюллер", 74, 60, {"crop": "half", "scale": 1.12, "anchor": "bottom", "zIndex": 4, "flipX": true}, { url: "/clear-air/npc/npc_orderly.png" }),
       pinNpc("pin_und_resonator_chamber_npc_holt_3", "npc_holt", "Инспектор Ребекка Холт", 12, 58, {"crop": "full", "scale": 0.78, "anchor": "bottom", "zIndex": 2, "flipX": false}, { requiresFlag: "allied_reinforcement", url: "/clear-air/npc/npc_holt.png" }),

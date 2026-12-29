@@ -17,7 +17,7 @@ import { engineCapabilitiesFixture } from "@/projects/_fixtures/engine-capabilit
 
 type Issue = { level: "error" | "warn"; msg: string };
 
-const ID_TOKEN = /\b(clue|ded|npc|ev|cnt|item|loc|flag)_[a-z0-9_]+/;
+const ID_TOKEN = /\b(clue|ded|npc|ev|cnt|item|loc|flag|ent|pr_ent)_[a-z0-9_]+/;
 const PERCEPTION_TAG = /\[[^\]]+\([^)]+\)\]/;
 const AUTHOR_PAREN_STEM =
   /ловушк|приманк|подсказк|опровергает|связывает|Намеренно|Выглядит безупречно|Удобная полуправда/i;
@@ -138,6 +138,8 @@ function lintClearAirPlayerText(doc: ScenarioDocument, issues: Issue[]) {
     lintPlayerText(d.result, `deduction ${d.id}.result`, issues);
     lintPlayerText((d as { description?: string }).description, `deduction ${d.id}.description`, issues);
     lintPlayerText(d.refutationResult, `deduction ${d.id}.refutationResult`, issues);
+    lintPlayerText(d.progressHint, `deduction ${d.id}.progressHint`, issues);
+    lintPlayerText(d.playerConsequence, `deduction ${d.id}.playerConsequence`, issues);
   }
 
   for (const ending of doc.endings ?? []) {

@@ -46,7 +46,7 @@ export const fac: Part = {
         mapX: 56,
         mapY: 18,
         sceneObjects: [
-      pinEntity("pin_fac_foundry_ent_boiler_collector_0", "pr_ent_boiler_collector_fac_foundry", "ent_boiler_collector", "/clear-air/entity/ent_boiler_collector.png", 52, 52, {"crop": "full", "scale": 0.92, "anchor": "bottom", "zIndex": 2, "flipX": false}, { requiresCounters: [{ id: "cnt_boiler_step", eq: 1 }], requiresFlag: "ent_boiler_active" }),
+      pinEntity("pin_fac_foundry_ent_boiler_collector_0", "pr_ent_boiler_collector_fac_foundry", "Котельный сборщик", "/clear-air/entity/ent_boiler_collector.png", 52, 52, {"crop": "full", "scale": 0.92, "anchor": "bottom", "zIndex": 2, "flipX": false}, { requiresCounters: [{ id: "cnt_boiler_step", eq: 1 }], requiresFlag: "ent_boiler_active" }),
       pinInspect("pin_clue_main_acoustic_pipes", "ins_clue_main_acoustic_pipes", "Формы отливки труб со спиральной нарезкой", 18, 72),
       pinInspect("pin_fac_foundry_char_lily", "ins_fac_foundry_char_lily", "Заметить", 80, 40, { requiresCharacterId: "char_lily" }),
         ],
@@ -64,7 +64,7 @@ export const fac: Part = {
         mapX: 78,
         mapY: 18,
         sceneObjects: [
-      pinEntity("pin_fac_boiler_ent_boiler_collector_0", "pr_ent_boiler_collector_fac_boiler", "ent_boiler_collector", "/clear-air/entity/ent_boiler_collector.png", 50, 54, {"crop": "half", "scale": 1.2, "anchor": "bottom", "zIndex": 3, "flipX": false}, { requiresCounters: [{ id: "cnt_boiler_step", eq: 0 }], requiresFlag: "ent_boiler_active" }),
+      pinEntity("pin_fac_boiler_ent_boiler_collector_0", "pr_ent_boiler_collector_fac_boiler", "Котельный сборщик", "/clear-air/entity/ent_boiler_collector.png", 50, 54, {"crop": "half", "scale": 1.2, "anchor": "bottom", "zIndex": 3, "flipX": false}, { requiresCounters: [{ id: "cnt_boiler_step", eq: 0 }], requiresFlag: "ent_boiler_active" }),
       pinInspect("pin_clue_main_boiler_wall", "ins_clue_main_boiler_wall", "Осмотр свежей кладки и оплавленного жетона в котельной", 18, 72),
         ],
       },

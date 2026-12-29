@@ -213,6 +213,15 @@ export type DeductionRule = ConditionGate &
      */
     truth?: boolean;
     unlockLocationId?: string;
+    /**
+     * Soft evidence hint while locked (no answer spoiler), e.g. «нужен документ из конторы».
+     */
+    progressHint?: string;
+    /**
+     * Short player-facing line after presenting: what changed in the world.
+     * Shown in addition to `result`; never labelled true/false.
+     */
+    playerConsequence?: string;
   };
 
 export type EndingRule = {

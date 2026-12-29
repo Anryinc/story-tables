@@ -1,12 +1,19 @@
 import type { PopupNotice } from "@/lib/turn-types";
+import { renderSimpleMarkdown } from "@/lib/simple-markdown";
 
 export function PopupModal({
   popup,
+  queueLength = 1,
   onDismiss,
+  onDismissAll,
 }: {
   popup: PopupNotice;
+  queueLength?: number;
   onDismiss: () => void;
+  onDismissAll?: () => void;
 }) {
+  const remaining = Math.max(0, queueLength - 1);
+
   if (popup.kind === "ending") {
     return (
       <div
@@ -44,7 +51,7 @@ export function PopupModal({
             />
           ) : null}
           <p className="muted" style={{ fontSize: 15, lineHeight: 1.5, whiteSpace: "pre-wrap" }}>
-            {popup.body}
+            {renderSimpleMarkdown(popup.body)}
           </p>
           <button type="button" className="btn btn-primary" style={{ width: "100%", marginTop: 12 }} onClick={onDismiss}>
             Принять
@@ -85,7 +92,7 @@ export function PopupModal({
             <div style={{ minWidth: 0, flex: 1, paddingBottom: 8 }}>
               <p className="brass" style={{ fontSize: 11, margin: 0 }}>{popup.title}</p>
               <p className="dlg-line" style={{ color: "var(--paper)", margin: "8px 0 0", lineHeight: 1.45, whiteSpace: "pre-wrap" }}>
-                {popup.body}
+                {renderSimpleMarkdown(popup.body)}
               </p>
             </div>
           </div>
@@ -124,6 +131,7 @@ export function PopupModal({
       >
         <p className="brass" style={{ fontSize: 11, letterSpacing: "0.16em", textTransform: "uppercase" }}>
           Раунд {popup.round}
+          {remaining > 0 ? ` · ещё ${remaining}` : ""}
         </p>
         <h2 className="font-display" style={{ color: "var(--paper)", margin: "8px 0" }}>
           {popup.title}
@@ -144,17 +152,24 @@ export function PopupModal({
         ) : null}
         <div style={{ overflowY: "auto", minHeight: 0, flex: "1 1 auto", paddingRight: 4 }}>
           <p className="muted" style={{ whiteSpace: "pre-wrap", margin: 0 }}>
-            {popup.body}
+            {renderSimpleMarkdown(popup.body)}
           </p>
         </div>
-        <button
-          type="button"
-          className="btn btn-primary"
-          style={{ width: "100%", marginTop: 16, flex: "0 0 auto" }}
-          onClick={onDismiss}
-        >
-          Понятно
-        </button>
+        <div style={{ display: "grid", gap: 8, marginTop: 16 }}>
+          <button
+            type="button"
+            className="btn btn-primary"
+            style={{ width: "100%", flex: "0 0 auto" }}
+            onClick={onDismiss}
+          >
+            {remaining > 0 ? `Понятно · ещё ${remaining}` : "Понятно"}
+          </button>
+          {remaining > 0 && onDismissAll ? (
+            <button type="button" className="btn" style={{ width: "100%" }} onClick={onDismissAll}>
+              Закрыть все окна
+            </button>
+          ) : null}
+        </div>
       </div>
     </div>
   );

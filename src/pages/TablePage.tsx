@@ -203,6 +203,12 @@ export function TablePage() {
           optionId: msg.optionId,
         });
         result = { t: "actionResult", ok: r.ok, error: r.error };
+      } else if (msg.t === "inspect") {
+        const r = current.explore(msg.clientId, {
+          type: "inspect",
+          targetId: msg.targetId,
+        });
+        result = { t: "actionResult", ok: r.ok, error: r.error };
       } else if (msg.t === "openEncounter") {
         const r = current.openEncounter(msg.clientId, msg.presenceId);
         result = { t: "actionResult", ok: r.ok, error: r.error };
@@ -216,6 +222,8 @@ export function TablePage() {
         current.clearIntent(msg.clientId);
       } else if (msg.t === "dismissPopup") {
         current.dismissPopup(msg.clientId, msg.popupId);
+      } else if (msg.t === "dismissAllPopups") {
+        current.dismissAllPopups(msg.clientId);
       }
       try {
         conn.send(result);
@@ -289,8 +297,13 @@ export function TablePage() {
       {topPopup ? (
         <PopupModal
           popup={topPopup}
+          queueLength={room.myPopups?.length ?? 1}
           onDismiss={() => {
             engineRef.current?.dismissPopup(clientId, topPopup.id);
+            pushAll();
+          }}
+          onDismissAll={() => {
+            engineRef.current?.dismissAllPopups(clientId);
             pushAll();
           }}
         />
@@ -547,10 +560,12 @@ export function TablePage() {
                   pushAll();
                 }}
                 onInspect={(inspectId) => {
-                  engineRef.current?.submitIntent(clientId, {
+                  const r = engineRef.current?.explore(clientId, {
                     type: "inspect",
                     targetId: inspectId,
                   });
+                  if (r && !r.ok) setErr(r.error ?? "Ошибка");
+                  else setErr(null);
                   pushAll();
                 }}
                 onTalk={(npcId, optionId) => {

@@ -72,7 +72,7 @@ export const riv: Part = {
         mapY: 18,
         sceneObjects: [
       pinNpc("pin_riv_pump_station_npc_contractor_0", "npc_contractor", "Хьюго Брент", 22, 44, {"crop": "full", "scale": 0.62, "anchor": "bottom", "zIndex": 1, "flipX": false}, { minRound: 13, maxRound: 20, url: "/clear-air/npc/npc_contractor_full.png" }),
-      pinEntity("pin_riv_pump_station_ent_boiler_collector_1", "pr_ent_boiler_collector_riv_pump_station", "ent_boiler_collector", "/clear-air/entity/ent_boiler_collector.png", 50, 58, {"crop": "full", "scale": 0.95, "anchor": "bottom", "zIndex": 2, "flipX": false}, { requiresCounters: [{ id: "cnt_boiler_step", eq: 2 }], requiresFlag: "ent_boiler_active" }),
+      pinEntity("pin_riv_pump_station_ent_boiler_collector_1", "pr_ent_boiler_collector_riv_pump_station", "Котельный сборщик", "/clear-air/entity/ent_boiler_collector.png", 50, 58, {"crop": "full", "scale": 0.95, "anchor": "bottom", "zIndex": 2, "flipX": false}, { requiresCounters: [{ id: "cnt_boiler_step", eq: 2 }], requiresFlag: "ent_boiler_active" }),
       pinInspect("pin_clue_main_choir_vision", "ins_clue_main_choir_vision", "Видение из поющего стекла", 18, 72),
         ],
       },

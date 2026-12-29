@@ -5,9 +5,13 @@ export const deductions: DeductionRule[] = [
     id: "ded_true_pump_origin",
     title: "Откуда на самом деле приходит колыбельная?",
     truth: true,
-    requiresClueIds: ["clue_main_copper_shavings", "clue_main_shaw_jacket"],
+    requiresClueIds: ["clue_main_copper_shavings"],
+    requiresAnyClueIds: ["clue_main_shaw_jacket", "clue_main_lullaby_anchor", "clue_main_medical_notes"],
+    requiresClueCount: 1,
+    progressHint: "Нужна медная улика с ладони Шоу и ещё одна зацепка из ночлежки или квартиры семьи",
+    playerConsequence: "Первая насосная у Тассока теперь на карте — туда можно идти через завод или мост.",
     result:
-      "Стружка красной меди с внутренней нарезкой в кулаке Питера Шоу и наряд в его куртке сходятся в одной точке: рабочие теряли память не в обычных цехах, а на ночных продувках в Первой насосной станции у Тассока. Именно там трубы начинают петь.",
+      "Стружка красной меди с внутренней нарезкой в кулаке Питера Шоу указывает на ночные продувки в Первой насосной станции у Тассока. Именно там трубы начинают петь.",
     setFlags: ["ded_pump_origin_done"],
     unlockLocationId: "riv_pump_station",
   },
@@ -15,6 +19,8 @@ export const deductions: DeductionRule[] = [
     id: "ded_true_aurora_fake",
     title: "Кто на самом деле напечатал листовки Ордена Авроры?",
     truth: true,
+    progressHint: "Нужны листовки и след печатного станка с улицы",
+    playerConsequence: "Ночные ястребы готовы слушать — заговорите с ними снова.",
     requiresClueIds: ["clue_false1_aurora_flyer", "clue_false1_same_press"],
     result:
       "Никакого Ордена Авроры в Восточном районе нет. Листовки «Слушающего Пастыря» отпечатаны тем же битым шрифтом со сколотой литерой «А», что и афиши выставки Мерроу, по заказу человека с ленбургским выговором и запахом карболки. Это дымовая завеса, чтобы отвести Ночных ястребов.",
@@ -26,6 +32,8 @@ export const deductions: DeductionRule[] = [
     id: "ded_true_intis_separate",
     title: "Связан ли интисский шпион с пропажей рабочих?",
     truth: true,
+    progressHint: "Нужна записка с завода и след «виноторговца»",
+    playerConsequence: "Интисская нить отпала — можно не гоняться за шпионом.",
     requiresClueIds: ["clue_side1_briggs_note", "clue_side1_delacroix_wine"],
     result:
       "Анри Делакруа действительно купил чертёж обычного сетчатого фильтра № 19-Ф у Томаса Бриггса, чтобы тот оплатил лекарство для больной дочери. Это заурядная кража патента — к потере памяти и пропаже двенадцати рабочих интисцы непричастны.",
@@ -36,6 +44,8 @@ export const deductions: DeductionRule[] = [
     id: "ded_true_moore_savior",
     title: "Куда на самом деле исчезли пятеро рабочих из списка?",
     truth: true,
+    progressHint: "Нужны жетоны из фонда и свидетельство из убежища",
+    playerConsequence: "Мур и беглецы открыты для разговора как союзники.",
     requiresClueIds: ["clue_main_union_tools", "clue_main_moore_sheltered"],
     result:
       "Дэниэл Мур никого не похищал. Пятеро рабочих, включая Клару Роуэн (жетон № 114), сами сбежали с ночных смен — а профсоюз спрятал их в старом кирпичном коллекторе и забрал жетоны, чтобы охрана Крома не пришла к их семьям.",
@@ -45,8 +55,10 @@ export const deductions: DeductionRule[] = [
   },
   {
     id: "ded_true_boiler_origin",
-    title: "Что за тварь замурована в котельной завода?",
+    title: "Что скрывает свежая кладка в котельной?",
     truth: true,
+    progressHint: "Нужен осмотр котельной и след отливки труб",
+    playerConsequence: "Вы понимаете, как обходить сборщика в тишине.",
     requiresClueIds: ["clue_main_boiler_wall", "clue_main_acoustic_pipes"],
     result:
       "14 июня рабочий-Потусторонний (жетон № 088) потерял контроль во время первой продувки и сросся с котлом. Теперь «Котельный сборщик» ненавидит шестую октаву и крушит всё, что её издаёт — значит, его можно обойти в тишине или натравить на трубы Крейн с помощью камертона.",
@@ -56,6 +68,8 @@ export const deductions: DeductionRule[] = [
     id: "ded_true_merrow_complicit",
     title: "Какова истинная роль сэра Осберта Мерроу?",
     truth: true,
+    progressHint: "Нужны табели «Статьи Б-4» и ещё одно признание/запись",
+    playerConsequence: "Роль Мерроу прояснилась — его можно допрашивать жёстче.",
     requiresClueIds: ["clue_main_forged_timesheets"],
     requiresAnyClueIds: ["clue_main_merrow_admission", "clue_main_krome_confession", "clue_side2_pike_books"],
     requiresClueCount: 1,
@@ -67,6 +81,8 @@ export const deductions: DeductionRule[] = [
     id: "ded_true_weiss_hypnotized",
     title: "Почему инженер Теодор Вайс признаётся в преступлении?",
     truth: true,
+    progressHint: "Нужно признание Вайса и след гипноза или линейки",
+    playerConsequence: "Вайса можно спасать как жертву, а не как виновного.",
     requiresClueIds: ["clue_main_weiss_confession"],
     requiresAnyClueIds: [
       "clue_main_weiss_ruler_code",
@@ -84,6 +100,8 @@ export const deductions: DeductionRule[] = [
     id: "ded_true_crane_mastermind",
     title: "Кто на самом деле стоит за экспериментами над памятью?",
     truth: true,
+    progressHint: "Нужны три улики из лечебницы, перчаток или протоколов",
+    playerConsequence: "Маска Крейн трещит — ждите её следующий шаг.",
     requiresAnyClueIds: [
       "clue_main_crane_protocols",
       "clue_main_infirmary_transfers",
@@ -104,6 +122,8 @@ export const deductions: DeductionRule[] = [
     id: "ded_true_network_weapon",
     title: "Что произойдёт в 20:00, когда откроют главный клапан?",
     truth: true,
+    progressHint: "Нужны трубы и документ/список с выставки",
+    playerConsequence: "Ясно, что узлов два — ищите Башню и Камеру.",
     requiresClueIds: ["clue_main_acoustic_pipes"],
     requiresAnyClueIds: ["clue_main_crane_protocols", "clue_side1_expo_crates", "clue_side3_banquet_list"],
     requiresClueCount: 1,
@@ -115,6 +135,8 @@ export const deductions: DeductionRule[] = [
     id: "ded_true_choir_trap",
     title: "Кому на самом деле служит голос внутри «Стеклянного хора»?",
     truth: true,
+    progressHint: "Нужно предупреждение Четвёртой эпохи и след голоса",
+    playerConsequence: "Не снимайте скобы без защиты — голос обманывает.",
     requiresClueIds: ["clue_main_fourth_warning"],
     requiresAnyClueIds: ["clue_main_lullaby_anchor", "clue_main_choir_vision", "clue_side4_child_drawings"],
     requiresClueCount: 1,
@@ -127,6 +149,8 @@ export const deductions: DeductionRule[] = [
     id: "ded_true_mi9_coverup",
     title: "Чего на самом деле добивается Альфред Грив и MI9?",
     truth: true,
+    progressHint: "Нужны финансы Мерроу и след слежки MI9",
+    playerConsequence: "Мотив Грива известен — решайте, торговать с ним или нет.",
     requiresClueIds: ["clue_main_merrow_finance", "clue_side1_mi9_watch"],
     result:
       "Отделу 9 безразличны и рабочие, и интисский шпион. Грив хочет тихо забрать сосуд Четвёртой эпохи для Короны и вывести из-под суда дом Мерроу — поставщика котлов для Южного флота.",
@@ -134,8 +158,10 @@ export const deductions: DeductionRule[] = [
   },
   {
     id: "ded_true_clinic_shortcut",
-    title: "Как Элеонора Крейн незаметно спускается к резонатору?",
+    title: "Куда ведёт дверь за прачечной лечебницы?",
     truth: true,
+    progressHint: "Нужны следы прачечной и утопленника",
+    playerConsequence: "Из крыла лечебницы открыт нижний ход.",
     requiresClueIds: ["clue_side4_laundry_door", "clue_side4_drowned_worker"],
     result:
       "Железная дверца за прачечной Св. Иуды ведёт напрямую в Запечатанную галерею Четвёртой эпохи. Именно этим ходом Крейн и Мюллер спускаются к сосуду — им можно обойти затопленный тоннель.",
@@ -146,6 +172,8 @@ export const deductions: DeductionRule[] = [
     id: "ded_false_aurora_cult",
     title: "За пропажей рабочих стоит ячейка Ордена Авроры",
     truth: false,
+    progressHint: "Нужны листовки и знак глаза у порога",
+    playerConsequence: "Ястребы могут уйти по ложному следу.",
     requiresClueIds: ["clue_false1_aurora_flyer", "clue_false1_eye_symbol"],
     refutedByClueIds: ["clue_false1_same_press"],
     refutationResult:
@@ -159,6 +187,8 @@ export const deductions: DeductionRule[] = [
     id: "ded_false_union_abduction",
     title: "Рабочих скрывает и использует профсоюз Дэниэла Мура",
     truth: false,
+    progressHint: "Нужны жетоны фонда и показания у причала",
+    playerConsequence: "Мур станет враждебнее — или оправдается позже.",
     requiresClueIds: ["clue_main_union_tools", "clue_main_night_escort"],
     refutedByClueIds: ["clue_main_moore_sheltered"],
     refutationResult:
@@ -172,6 +202,8 @@ export const deductions: DeductionRule[] = [
     id: "ded_false_merrow_mastermind",
     title: "Сэр Осберт Мерроу — единоличный организатор опытов",
     truth: false,
+    progressHint: "Нужны табели и акустические трубы",
+    playerConsequence: "Мерроу арестован по этой версии — срок сдвигается.",
     requiresClueIds: ["clue_main_forged_timesheets", "clue_main_acoustic_pipes"],
     refutedByClueIds: ["clue_main_crane_protocols", "clue_main_infirmary_transfers"],
     refutationResult:
@@ -186,6 +218,8 @@ export const deductions: DeductionRule[] = [
     id: "ded_false_weiss_guilty",
     title: "Тайные опыты на насосной устроил инженер Теодор Вайс",
     truth: false,
+    progressHint: "Нужны признание Вайса и медная стружка",
+    playerConsequence: "Вайса уводят как виновного — спасать будет труднее.",
     requiresClueIds: ["clue_main_weiss_confession", "clue_main_copper_shavings"],
     refutedByClueIds: ["clue_main_weiss_ruler_code", "clue_main_hypnosis_trace"],
     refutationResult:
@@ -200,6 +234,8 @@ export const deductions: DeductionRule[] = [
     id: "ded_false_choir_ally",
     title: "Голос в «Стеклянном хоре» — пленная жертва, просящая о помощи",
     truth: false,
+    progressHint: "Нужны видение из стекла и детские рисунки",
+    playerConsequence: "Скобы кажутся «помощью» — берегитесь.",
     requiresClueIds: ["clue_main_choir_vision", "clue_side4_child_drawings"],
     refutedByClueIds: ["clue_main_fourth_warning"],
     refutationResult:
@@ -212,6 +248,8 @@ export const deductions: DeductionRule[] = [
     id: "ded_false_intis_plot",
     title: "Интисская разведка саботирует выставку, убирая рабочих",
     truth: false,
+    progressHint: "Нужны пустой тубус и след Делакруа",
+    playerConsequence: "Делакруа может скрыться.",
     requiresClueIds: ["clue_side1_empty_tube", "clue_side1_delacroix_wine"],
     refutedByClueIds: ["clue_side1_briggs_note"],
     refutationResult:
@@ -225,6 +263,8 @@ export const deductions: DeductionRule[] = [
     id: "ded_false_poison_plot",
     title: "Потеря памяти вызвана химическим отравлением из аптеки Бёрка",
     truth: false,
+    progressHint: "Нужны записи Крейн и бутыль из аптеки",
+    playerConsequence: "Аптека Бёрка под подозрением.",
     requiresClueIds: ["clue_false2_solvent_bottle", "clue_main_medical_notes"],
     refutedByClueIds: ["clue_false2_burn_report"],
     refutationResult:
@@ -237,6 +277,8 @@ export const deductions: DeductionRule[] = [
     id: "ded_false_coal_abduction",
     title: "Похищения перекинулись на доки Бэклундского моста",
     truth: false,
+    progressHint: "Нужны пропажи грузчиков и ночной конвой",
+    playerConsequence: "Доки могут перекрыть зря.",
     requiresClueIds: ["clue_false3_missing_loaders", "clue_main_night_escort"],
     refutedByClueIds: ["clue_false3_coal_ledger"],
     refutationResult:

@@ -11,7 +11,7 @@ const ONBOARD_STEPS: { title: string; body: string }[] = [
   },
   {
     title: "Ход и раунды",
-    body: "Осмотр, переход и способность обычно тратят ход. Разговор часто нет. Раунд закрывается, когда ход сдали все.",
+    body: "Переход и способность тратят ход. Осмотр и разговор обычно нет. Раунд закрывается, когда ход сдали все.",
   },
   { title: "Улики", body: "Вкладка «Улики» хранит найденное. Можно показать улику всем в локации." },
   {
@@ -313,7 +313,9 @@ export function PlayConsole({
                       ? "Разговор"
                       : pin.presenceId
                         ? "Встреча"
-                        : "Осмотр";
+                        : pin.contested
+                          ? "Осмотр · могут забрать раньше"
+                          : "Осмотр";
                   return (
                     <button
                       key={pin.id}
@@ -341,7 +343,7 @@ export function PlayConsole({
             {room.hereWith.length ? `Здесь же: ${room.hereWith.join(", ")}` : "Вы одни в локации"}
           </p>
           <p className="faint" style={{ fontSize: 12 }}>
-            Осмотр, переход и способность обычно тратят ход; разговор часто нет. Раунд закрывается, когда ход сдали все.
+            Переход и способность тратят ход; осмотр и разговор обычно нет. Раунд закрывается, когда ход сдали все.
           </p>
           <h2 style={{ fontSize: 13, color: "var(--brass)", marginTop: 16 }}>Куда идти</h2>
           {room.myIntent ? (
@@ -638,7 +640,7 @@ export function PlayConsole({
                         {c.placedByName} · ход {c.round}
                       </p>
                       <h3 style={{ color: "var(--paper)", fontSize: 15, margin: "4px 0" }}>{c.title}</h3>
-                      <p className="muted" style={{ fontSize: 13 }}>{c.body}</p>
+                      <p className="muted" style={{ fontSize: 13 }}>{renderSimpleMarkdown(c.body)}</p>
                     </article>
                   ))
                 )}
@@ -648,25 +650,34 @@ export function PlayConsole({
                   <p className="muted" style={{ fontSize: 13 }}>Для этой комнаты выводов нет.</p>
                 ) : (
                   board.deductions.map((d) => (
-                    <article key={d.id} className="card" style={{ marginBottom: 8 }}>
+                    <article
+                      key={d.id}
+                      className="card"
+                      style={{
+                        marginBottom: 8,
+                        opacity: d.revealed === false ? 0.72 : 1,
+                      }}
+                    >
                       <h3 style={{ color: "var(--paper)", fontSize: 15, margin: 0 }}>{d.title}</h3>
                       <p className="faint" style={{ fontSize: 11 }}>
-                        {d.presented
-                          ? `Уже названо${d.presentedByName ? `: ${d.presentedByName}` : ""}`
-                          : d.available
-                            ? d.refuted
-                              ? "Есть опровергающие улики на доске — вывод всё ещё можно предложить"
-                              : "Можно предложить"
-                            : d.refuted
-                              ? "Опровергнуто уликами на доске"
-                              : "Не хватает улик или условий"}
+                        {d.revealed === false
+                          ? "Скрыто, пока нет связанной улики у вас или на доске"
+                          : d.presented
+                            ? `Уже названо${d.presentedByName ? `: ${d.presentedByName}` : ""}`
+                            : d.available
+                              ? d.refuted
+                                ? "Есть опровергающие улики на доске — вывод всё ещё можно предложить"
+                                : "Можно предложить"
+                              : d.refuted
+                                ? "Опровергнуто уликами на доске"
+                                : "Не хватает улик или условий"}
                       </p>
-                      {!d.presented && !d.available && d.progress ? (
+                      {d.revealed !== false && !d.presented && !d.available && d.progress ? (
                         <p className="muted" style={{ fontSize: 12, margin: "4px 0 0" }}>
                           улик: {d.progress.have} из {d.progress.need}
                         </p>
                       ) : null}
-                      {!d.presented && !d.available && d.progressHint ? (
+                      {d.revealed !== false && !d.presented && !d.available && d.progressHint ? (
                         <p className="faint" style={{ fontSize: 12, margin: "4px 0 0" }}>
                           {d.progressHint}
                         </p>
@@ -735,7 +746,15 @@ export function PlayConsole({
                           {p.current ? <span className="brass"> · вы здесь</span> : null}
                           {p.visited && !p.current ? <span className="faint"> · были</span> : null}
                           {p.locked ? <span className="faint"> · закрыто</span> : null}
+                          {!p.locked && !p.current && !p.routeHint ? (
+                            <span className="faint"> · рядом / открыто</span>
+                          ) : null}
                         </div>
+                        {!p.locked && p.routeHint ? (
+                          <p className="faint" style={{ fontSize: 12, margin: "4px 0 0" }}>
+                            {p.routeHint}
+                          </p>
+                        ) : null}
                       </div>
                     ))}
                 </div>
@@ -1250,7 +1269,7 @@ export function PlayConsole({
             </p>
             <div style={{ display: "flex", gap: 8, marginTop: 16, flexWrap: "wrap" }}>
               <button type="button" className="btn" onClick={finishOnboard}>
-                Пропустить
+                Закрыть подсказки
               </button>
               <div style={{ flex: 1 }} />
               {onboardStep < ONBOARD_STEPS.length - 1 ? (

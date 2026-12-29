@@ -9,6 +9,7 @@ import {
   type RuntimeNpcState,
 } from "./graph/runtime";
 import type { Clue, GateContext, GraphDocument } from "./graph/types";
+import { formatRouteHint, shortestPath } from "./graph/pathfind";
 import { gateOpen, pickLocationImage } from "./graph/types";
 import { newId } from "./ids";
 import { findAbility, getLoreBase } from "./lore/registry";
@@ -459,7 +460,10 @@ export class TurnEngine {
       if (intent.type === "move")
         return { ok: false as const, error: "Действие недоступно: этот путь закрыт или недоступен" };
       if (intent.type === "inspect")
-        return { ok: false as const, error: "Действие недоступно: осмотр уже сделан или точка недоступна" };
+        return {
+          ok: false as const,
+          error: "Действие недоступно: осмотр уже сделан или точку забрал другой игрок — ход не потрачен",
+        };
       if (intent.type === "ability")
         return { ok: false as const, error: "Действие недоступно: сила на перезарядке или условия не выполнены" };
       return { ok: false as const, error: "Действие недоступно: сейчас нельзя" };
@@ -600,6 +604,12 @@ export class TurnEngine {
       clientId,
       list.filter((p) => p.id !== popupId),
     );
+    this.emit();
+    return { ok: true as const };
+  }
+
+  dismissAllPopups(clientId: string) {
+    this.popupsOf.set(clientId, []);
     this.emit();
     return { ok: true as const };
   }
@@ -846,7 +856,7 @@ export class TurnEngine {
         this.pushPopup(
           s.clientId,
           rule.title || `Ход ${round}`,
-          rule.body || "",
+          this.withUnlockRoute(rule.body || "", rule.unlockLocationId),
           round,
         );
       }
@@ -1239,7 +1249,12 @@ export class TurnEngine {
           body: rule.body || "",
           source: "Событие",
         });
-        this.pushPopup(s.clientId, rule.title, rule.body || "", this.round);
+        this.pushPopup(
+          s.clientId,
+          rule.title,
+          this.withUnlockRoute(rule.body || "", rule.unlockLocationId),
+          this.round,
+        );
       }
       if (rule.scope === "all") this.lastPublicEvent = rule.title;
     }
@@ -1472,20 +1487,38 @@ export class TurnEngine {
       round: this.round,
       text: `${name} предложил вывод «${ded.title}».`,
     });
+    const consequenceParts: string[] = [];
+    if (!refuted && ded.playerConsequence) consequenceParts.push(ded.playerConsequence);
+    if (!refuted && ded.unlockLocationId) {
+      const locName = locationName(this.graph, ded.unlockLocationId);
+      const route = this.routeHintForUnlock(ded.unlockLocationId);
+      consequenceParts.push(
+        route
+          ? `Открыто место: «${locName}». ${route}`
+          : `Открыто место: «${locName}».`,
+      );
+    }
+    if (!refuted && ded.setNpcAttitude) {
+      consequenceParts.push("Кто-то из знакомых смотрит на вас иначе — стоит снова заговорить.");
+    }
+    const consequence = consequenceParts.join(" ");
+
     for (const pid of board.participantIds) {
       // Only same-location participants receive the conclusion
       if (this.locationOf.get(pid) !== loc) continue;
-      this.pushPopup(pid, ded.title, resultText, this.round);
+      const nudge = this.personalGoalNudge(pid, ded);
+      const body = [resultText, consequence, nudge].filter(Boolean).join("\n\n");
+      this.pushPopup(pid, ded.title, body, this.round);
       this.addMemory(pid, {
         id: `deduction:${ded.id}:${this.round}`,
         title: ded.title,
-        body: resultText,
+        body,
         source: name,
       });
       if (!refuted && ded.grantClue) this.addClue(pid, ded.grantClue);
       if (refuted && ded.refutationEffects?.grantClue) this.addClue(pid, ded.refutationEffects.grantClue);
     }
-    this.lastResultOf.set(clientId, resultText);
+    this.lastResultOf.set(clientId, [resultText, consequence].filter(Boolean).join("\n\n"));
     // truth never shown
     return { ok: true as const };
   }
@@ -1539,7 +1572,12 @@ export class TurnEngine {
         (this.itemsOf.get(clientId) ?? []).filter((i) => i.id !== itemId),
       );
     }
-    this.pushPopup(clientId, use.outcomeTitle, use.outcomeBody, this.round);
+    this.pushPopup(
+      clientId,
+      use.outcomeTitle,
+      this.withUnlockRoute(use.outcomeBody, use.unlockLocationId),
+      this.round,
+    );
     this.addMemory(clientId, {
       id: `use:${itemId}:${useOnId}`,
       title: use.outcomeTitle,
@@ -1882,7 +1920,12 @@ export class TurnEngine {
     ).find((x) => x.id === targetId);
     if (!t) {
       this.lastResultOf.set(clientId, "Уже не на что смотреть.");
-      this.pushPopup(clientId, "Пусто", "Кто-то успел раньше, или это уже закрыто.", this.round);
+      this.pushPopup(
+        clientId,
+        "Пусто",
+        "Кто-то успел раньше, или это уже закрыто. Ход не потрачен — выберите другое действие.",
+        this.round,
+      );
       return;
     }
     if (t.audience === "world") this.worldClaimed.add(t.id);
@@ -2269,6 +2312,67 @@ export class TurnEngine {
     return opts;
   }
 
+  /** Best route hint to a newly unlocked room from start or any player. */
+  private routeHintForUnlock(toId: string): string | null {
+    const blocked = (id: string) => this.isLocationLocked(id) && id !== toId;
+    const ctx = this.worldGateCtx();
+    const candidates = [
+      this.graph.startLocationId,
+      ...this.players().map((s) => this.locationOf.get(s.clientId)).filter(Boolean) as string[],
+    ];
+    let best: string[] | null = null;
+    for (const from of candidates) {
+      const path = shortestPath(this.graph, from, toId, this.flags, ctx, blocked);
+      if (!path) continue;
+      if (!best || path.length < best.length) best = path;
+    }
+    return formatRouteHint(this.graph, best);
+  }
+
+  private withUnlockRoute(body: string, unlockLocationId?: string | null): string {
+    if (!unlockLocationId) return body;
+    const hint = this.routeHintForUnlock(unlockLocationId);
+    if (!hint) return body;
+    const base = (body || "").trim();
+    return base ? `${base}\n\n${hint}` : hint;
+  }
+
+  private personalGoalNudge(clientId: string, ded: DeductionRule): string | undefined {
+    const seat = this.seats.find((s) => s.clientId === clientId);
+    const ch = seat?.characterId ? this.charById(seat.characterId) : null;
+    const obj = ch?.secretObjective;
+    if (!obj) return undefined;
+    // Soft signal only: whether this conclusion set/cleared a flag that appears in their when-clause.
+    // Never says whether the conclusion itself is true or false.
+    const when = obj.when as Record<string, unknown> | undefined;
+    if (!when) return undefined;
+    const flagsSet = new Set([
+      ...(ded.setFlags ?? []),
+      ...((ded.refutationEffects?.setFlags as string[] | undefined) ?? []),
+    ]);
+    const flagsCleared = new Set([
+      ...(ded.clearFlags ?? []),
+      ...((ded.refutationEffects?.clearFlags as string[] | undefined) ?? []),
+    ]);
+    const related: string[] = [];
+    for (const key of ["requiresFlag", "hideIfFlag"] as const) {
+      const v = when[key];
+      if (typeof v === "string" && (flagsSet.has(v) || flagsCleared.has(v))) related.push(v);
+    }
+    for (const key of ["requiresAnyFlags", "requiresAllFlags", "hideIfFlags"] as const) {
+      const arr = when[key];
+      if (Array.isArray(arr)) {
+        for (const f of arr) {
+          if (typeof f === "string" && (flagsSet.has(f) || flagsCleared.has(f))) related.push(f);
+        }
+      }
+    }
+    if (!related.length) {
+      return `Личная цель «${obj.title}»: этот вывод пока не сдвигает вашу ставку — продолжайте собирать своё.`;
+    }
+    return `Личная цель «${obj.title}»: дело сдвинулось в вашу сторону — держите курс.`;
+  }
+
   private isLocationLocked(locationId: string): boolean {
     if (this.lockedLocations.has(locationId)) return true;
     const gated = this.timeline.some((t) => t.unlockLocationId === locationId)
@@ -2321,9 +2425,11 @@ export class TurnEngine {
       )
       .map((s) => {
         const ch = s.characterId ? this.charById(s.characterId) : null;
+        const given = ch?.givenName?.trim();
+        const role = ch?.name?.trim();
         return {
           clientId: s.clientId,
-          name: ch?.givenName || s.displayName,
+          name: given && role ? `${given} · ${role}` : given || role || s.displayName,
           portraitUrl: ch?.portraitUrl,
           appearance: ch?.appearance,
           givenName: ch?.givenName,
@@ -2424,16 +2530,40 @@ export class TurnEngine {
   private locationMapFor(clientId: string): MapLocationView[] {
     const visited = this.visitedOf.get(clientId) ?? new Set();
     const cur = this.locationOf.get(clientId);
-    return Object.values(this.graph.locations).map((loc) => ({
-      id: loc.id,
-      name: loc.name,
-      district: loc.district,
-      mapX: loc.mapX,
-      mapY: loc.mapY,
-      visited: visited.has(loc.id),
-      current: loc.id === cur,
-      locked: this.isLocationLocked(loc.id),
-    }));
+    const ctx = this.worldGateCtx();
+    const adjacent = new Set(
+      cur
+        ? availableExits(this.graph, cur, this.flags, ctx)
+            .filter((e) => !this.isLocationLocked(e.to))
+            .map((e) => e.to)
+        : [],
+    );
+    return Object.values(this.graph.locations).map((loc) => {
+      const locked = this.isLocationLocked(loc.id);
+      let routeHint: string | null | undefined;
+      if (!locked && cur && loc.id !== cur && !adjacent.has(loc.id)) {
+        const path = shortestPath(
+          this.graph,
+          cur,
+          loc.id,
+          this.flags,
+          ctx,
+          (id) => this.isLocationLocked(id),
+        );
+        routeHint = formatRouteHint(this.graph, path);
+      }
+      return {
+        id: loc.id,
+        name: loc.name,
+        district: loc.district,
+        mapX: loc.mapX,
+        mapY: loc.mapY,
+        visited: visited.has(loc.id),
+        current: loc.id === cur,
+        locked,
+        routeHint,
+      };
+    });
   }
 
   private deductionBoardFor(clientId: string): DeductionBoardView | null {
@@ -2444,12 +2574,22 @@ export class TurnEngine {
     const onBoard = new Set((board?.clues ?? []).map((c) => c.clueId));
     const myClues = this.cluesOf.get(clientId) ?? [];
     const ctx = this.gateCtx(clientId);
+    const myClueIds = new Set(myClues.map((c) => c.id));
     const deductions = this.deductions
       .filter((d) => !d.locationId || d.locationId === loc)
       .map((d) => {
         const presented = this.presentedDeductions.find(
           (p) => p.deductionId === d.id && p.locationId === loc,
         );
+        const relatedIds = [
+          ...(d.requiresClueIds ?? []),
+          ...(d.requiresAnyClueIds ?? []),
+          ...(d.refutedByClueIds ?? []),
+        ];
+        const revealed =
+          Boolean(presented) ||
+          relatedIds.length === 0 ||
+          relatedIds.some((id) => myClueIds.has(id) || onBoard.has(id));
         let available = gateOpen(d, this.flags, ctx);
         let progress: { have: number; need: number } | undefined;
         let progressHint: string | undefined;
@@ -2471,6 +2611,11 @@ export class TurnEngine {
             progressHint = `улик нужного рода: ${have} из ${need}`;
           }
         }
+        if (d.progressHint) {
+          progressHint = progressHint
+            ? `${progressHint}. ${d.progressHint}`
+            : d.progressHint;
+        }
         if (!gateOpen(d, this.flags, ctx)) {
           available = false;
           progressHint = progressHint
@@ -2480,18 +2625,18 @@ export class TurnEngine {
         const refuted = Boolean(
           d.refutedByClueIds?.length && d.refutedByClueIds.some((id) => onBoard.has(id)),
         );
-        // Blocked when refuted with no refutation path; otherwise still available (refutation path).
         if (refuted && !d.refutationResult) available = false;
         return {
           id: d.id,
-          title: d.title,
-          available: Boolean(board?.active && available),
+          title: revealed ? d.title : "Гипотеза (нужна связанная улика)",
+          available: Boolean(board?.active && available && revealed),
           refuted: refuted || undefined,
           presented: Boolean(presented),
           presentedByName: presented?.byName,
           presentedByCharacterId: presented?.byCharacterId ?? null,
-          progress,
-          progressHint: board?.active ? progressHint : undefined,
+          progress: revealed ? progress : undefined,
+          progressHint: board?.active && revealed ? progressHint : undefined,
+          revealed,
         };
       });
     return {
@@ -2614,6 +2759,10 @@ export class TurnEngine {
       const npc = raw
         ? resolveNpcView(raw, this.npcRuntime.get(raw.npcKey || raw.id)?.attitude)
         : undefined;
+      const inspectTarget =
+        inspectId != null
+          ? (this.graph.locations[loc]?.inspect ?? []).find((x) => x.id === inspectId)
+          : undefined;
       hotspots.push({
         id: pin.id,
         label: pin.label ?? presenceHit?.title ?? "",
@@ -2626,6 +2775,7 @@ export class TurnEngine {
         inspectId,
         npcId,
         presenceId,
+        contested: inspectTarget?.audience === "world",
         intro: npc?.intro ?? presenceHit?.body,
         talkOptions: npc
           ? availableTalkOptions(npc, this.flags, used, this.oathedNpcs.has(npc.id), ctx).map((o) => ({

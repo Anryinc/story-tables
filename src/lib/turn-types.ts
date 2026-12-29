@@ -187,6 +187,8 @@ export type SceneHotspot = {
   framing?: SceneFraming;
   /** Entity encounter presence (inspect/talk routes to encounter when wired). */
   presenceId?: string;
+  /** World-scoped inspect: another player may claim it first. */
+  contested?: boolean;
 };
 
 export type PartySeatView = {
@@ -224,6 +226,8 @@ export type MapLocationView = {
   visited: boolean;
   current: boolean;
   locked: boolean;
+  /** How to reach an unlocked place that is not an adjacent exit. */
+  routeHint?: string | null;
 };
 
 export type BoardClueView = {
@@ -254,6 +258,12 @@ export type BoardDeductionView = {
   /** Soft progress toward unlocking (no truth leak). */
   progress?: { have: number; need: number };
   progressHint?: string;
+  /** Hidden until the player holds at least one related clue. */
+  revealed?: boolean;
+  /** After presenting: what changed (place/dialogue/event). */
+  consequence?: string;
+  /** Soft nudge toward personal goal — never says true/false. */
+  personalProgress?: string;
 };
 
 export type BoardLogView = {
