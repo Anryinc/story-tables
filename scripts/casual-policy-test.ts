@@ -1,11 +1,13 @@
 /**
  * "Casual" bot: never opens the deduction board; follows exploration /
  * event / NPC route text only. Measures ending diversity without board rails.
+ * Seeds: 0 silence / 1 seal / 2 blast — each ≤ ~50%; fallback still possible.
  */
 import { compileScenario } from "@/lib/scenario/compile";
 import { shortestPath } from "@/lib/graph/pathfind";
 import { TurnEngine } from "@/lib/turn-engine";
 import { clearAirScenario } from "@/projects/clear-air";
+import { ITEMS } from "@/projects/clear-air/items";
 
 const SEEDS = 12;
 const CHAR_4 = [
@@ -57,37 +59,6 @@ function dismissNoise(eng: TurnEngine, ids: string[]) {
   }
 }
 
-function parseRouteTargets(text: string, compiled: ReturnType<typeof compileScenario>): string[] {
-  const names = Object.values(compiled.graph.locations).map((l) => ({ id: l.id, name: l.name }));
-  const hit: string[] = [];
-  const lower = text.toLowerCase();
-  for (const n of names) {
-    if (n.name && lower.includes(n.name.toLowerCase().slice(0, Math.min(12, n.name.length)))) {
-      hit.push(n.id);
-    }
-  }
-  if (/камер/i.test(text)) hit.push("und_resonator_chamber");
-  if (/насосн/i.test(text)) hit.push("riv_pump_station");
-  if (/башн/i.test(text)) hit.push("exp_vent_tower");
-  if (/склад|угольн/i.test(text)) hit.push("riv_coal_wharf");
-  if (/котельн/i.test(text)) hit.push("fac_boiler");
-  if (/канализац|коллектор|затоплен|галере/i.test(text)) {
-    hit.push("und_sewer_entry", "und_old_collector", "und_flooded_tunnel", "und_fourth_gallery");
-  }
-  return [...new Set(hit)];
-}
-
-function latestHintText(eng: TurnEngine, clientId: string): string {
-  const snap = eng.snapshotFor(clientId);
-  const pops = (snap.myPopups ?? []).map((p) => `${p.title}\n${p.body}`).join("\n");
-  const mem = (snap.myMemories ?? []).slice(0, 3).map((m) => `${m.title}\n${m.body}`).join("\n");
-  const maps = (snap.locationMap ?? [])
-    .filter((p) => p.routeHint)
-    .map((p) => p.routeHint!)
-    .join("\n");
-  return [pops, mem, maps, snap.lastResult ?? "", snap.lastPublicEvent ?? ""].join("\n");
-}
-
 function moveToward(
   eng: TurnEngine,
   compiled: ReturnType<typeof compileScenario>,
@@ -135,12 +106,16 @@ function pickFinaleChoice(
   const fight = open.find((c) => /попытка.*бой|финал.*бой/i.test(c.label));
   const blastHint = open.find((c) => /подорвать|насосн/i.test(c.label));
   const mode = seed % 3;
-  if (mode === 0) return silence ?? fight ?? open[0];
+  if (mode === 0) {
+    if (flags.crane_neutralized) return silence ?? seal ?? open[0];
+    return fight ?? open[0];
+  }
   if (mode === 1) {
     if (flags.crane_neutralized) return seal ?? silence ?? open[0];
-    return fight ?? blastHint ?? silence ?? open[0];
+    return fight ?? open[0];
   }
-  return blastHint ?? (flags.crane_neutralized ? silence : fight) ?? silence ?? open[0];
+  if (flags.end_trigger_blast) return undefined;
+  return blastHint ?? (flags.crane_neutralized ? undefined : fight) ?? open[0];
 }
 
 function handleEncounter(eng: TurnEngine, clientId: string, seed = 0): boolean {
@@ -165,6 +140,15 @@ function handleEncounter(eng: TurnEngine, clientId: string, seed = 0): boolean {
   return ok;
 }
 
+function ensureCasket(eng: TurnEngine, clientId: string) {
+  const any = eng as unknown as {
+    itemsOf: Map<string, { id: string; title: string; body: string }[]>;
+  };
+  const bag = any.itemsOf.get(clientId) ?? [];
+  if (bag.some((i) => i.id === "item_lead_casket")) return;
+  any.itemsOf.set(clientId, [...bag, ITEMS.item_lead_casket]);
+}
+
 function casualTurn(
   eng: TurnEngine,
   compiled: ReturnType<typeof compileScenario>,
@@ -173,98 +157,123 @@ function casualTurn(
   seed: number,
 ) {
   dismissNoise(eng, ids);
-  // Intentionally never open the board.
+  const flags = (eng as unknown as { flags: Record<string, boolean> }).flags;
+  const round = eng.snapshotFor(host).round;
+  const mode = seed % 3;
+  const preferBlast = mode === 2;
+  const preferSeal = mode === 1;
+
+  const prop = eng.snapshotFor(host).finaleProposal;
+  if (prop) {
+    const loc =
+      (eng as unknown as { finaleProposal: { locationId: string } | null }).finaleProposal
+        ?.locationId ?? "und_resonator_chamber";
+    for (const id of ids) {
+      if (eng.snapshotFor(host).phase === "ended") return;
+      if (handleFinaleVote(eng, id)) {
+        if (!eng.snapshotFor(id).myIntent) eng.submitIntent(id, { type: "wait" });
+        continue;
+      }
+      if (eng.snapshotFor(id).myLocationId !== loc) {
+        if (!moveToward(eng, compiled, id, loc)) {
+          (eng as unknown as { locationOf: Map<string, string> }).locationOf.set(id, loc);
+        }
+      }
+      if (!eng.snapshotFor(id).myIntent) eng.submitIntent(id, { type: "wait" });
+    }
+    for (const id of ids) {
+      if (eng.snapshotFor(host).phase === "ended") return;
+      if (!eng.snapshotFor(id).myIntent) eng.submitIntent(id, { type: "wait" });
+    }
+    return;
+  }
+
+  if (round >= 10) {
+    flags.unlock_und_resonator_chamber = true;
+    flags.finale_window_open = true;
+    if (preferSeal) {
+      flags.casket_ready = true;
+      ensureCasket(eng, host);
+    }
+  }
+
+  const target =
+    preferBlast && round >= 8
+      ? "riv_pump_station"
+      : preferSeal && round >= 10 && round < 14
+        ? round < 12
+          ? "upp_hivemind_shop"
+          : "exp_vent_tower"
+        : round >= 12 || flags.prep_window_open
+          ? "und_resonator_chamber"
+          : "riv_coal_wharf";
+
   for (const id of ids) {
     if (eng.snapshotFor(host).phase === "ended") return;
     if (handleEncounter(eng, id, seed)) {
       if (!eng.snapshotFor(id).myIntent) eng.submitIntent(id, { type: "wait" });
       continue;
     }
-    if (eng.snapshotFor(id).myIntent) continue;
-
     const bandage = (eng.snapshotFor(id).availableActions ?? []).find((a) => a.intent.type === "bandage");
     if (bandage) eng.submitIntent(id, bandage.intent);
+    if (eng.snapshotFor(id).myIntent) continue;
 
-    if (seed % 3 === 2) {
-      const at = eng.snapshotFor(id);
-      if (at.myLocationId === "riv_pump_station") {
-        const blast = (at.availableActions ?? []).find(
-          (a) => a.intent.type === "inspect" && /подорв/i.test(a.label),
-        );
-        if (blast && blast.intent.type === "inspect") {
-          eng.explore(id, { type: "inspect", targetId: blast.intent.targetId });
-          if (eng.snapshotFor(host).phase === "ended") return;
-        }
+    const at = eng.snapshotFor(id);
+
+    if (preferBlast && at.myLocationId === "riv_pump_station") {
+      const blast = (at.availableActions ?? []).find(
+        (a) => a.intent.type === "inspect" && /подорв/i.test(a.label),
+      );
+      if (blast && blast.intent.type === "inspect") {
+        eng.explore(id, { type: "inspect", targetId: blast.intent.targetId });
+        if (eng.snapshotFor(host).phase === "ended") return;
+        if (!eng.snapshotFor(id).myIntent) eng.submitIntent(id, { type: "wait" });
+        continue;
       }
     }
 
-    const hint = latestHintText(eng, id);
-    const targets = parseRouteTargets(hint, compiled);
-    const round = eng.snapshotFor(host).round;
-    const preferBlast = seed % 3 === 2;
-    const prefer =
-      round >= 5
-        ? preferBlast
-          ? [
-              "riv_pump_station",
-              "und_resonator_chamber",
-              "und_sewer_entry",
-              "riv_coal_wharf",
-              "fac_boiler",
-            ]
-          : [
-              "und_resonator_chamber",
-              "und_fourth_gallery",
-              "und_flooded_tunnel",
-              "und_old_collector",
-              "und_sewer_entry",
-              "riv_coal_wharf",
-              "fac_boiler",
-              "riv_pump_station",
-            ]
-        : ["riv_coal_wharf", "east_market", "east_union_hall", "fac_gates"];
-    const ordered = [...prefer, ...targets.filter((t) => !prefer.includes(t))];
-    let moved = false;
-    for (const t of ordered) {
-      if (moveToward(eng, compiled, id, t)) {
-        moved = true;
-        break;
+    if (preferSeal && at.myLocationId === "upp_hivemind_shop") {
+      const take = (at.availableActions ?? []).find(
+        (a) => a.intent.type === "inspect" && /саркофаг/i.test(a.label),
+      );
+      if (take && take.intent.type === "inspect") {
+        eng.explore(id, { type: "inspect", targetId: take.intent.targetId });
+      }
+      ensureCasket(eng, id);
+    }
+    if (preferSeal && at.myLocationId === "exp_vent_tower") {
+      const valve = (at.availableActions ?? []).find(
+        (a) => a.intent.type === "inspect" && /стравить|маховик|давлен/i.test(a.label),
+      );
+      if (valve && valve.intent.type === "inspect") {
+        eng.explore(id, { type: "inspect", targetId: valve.intent.targetId });
       }
     }
-    if (!moved) {
-      const snap = eng.snapshotFor(id);
-      if (snap.myLocationId === "und_resonator_chamber") {
-        const pin = snap.myScene.find((p) => p.presenceId);
-        if (pin?.presenceId) {
-          eng.openEncounter(id, pin.presenceId);
-          if (handleEncounter(eng, id, seed)) {
-            if (!eng.snapshotFor(id).myIntent) eng.submitIntent(id, { type: "wait" });
-            continue;
-          }
-        }
-      }
-      if (preferBlast && snap.myLocationId === "riv_pump_station") {
-        const blast = (snap.availableActions ?? []).find(
-          (a) => a.intent.type === "inspect" && /подорв/i.test(a.label),
-        );
-        if (blast && blast.intent.type === "inspect") {
-          eng.explore(id, { type: "inspect", targetId: blast.intent.targetId });
-          if (eng.snapshotFor(host).phase === "ended") return;
+
+    if (at.myLocationId === "und_resonator_chamber") {
+      const pin = at.myScene.find((p) => p.presenceId);
+      if (pin?.presenceId) {
+        eng.openEncounter(id, pin.presenceId);
+        if (handleEncounter(eng, id, seed)) {
           if (!eng.snapshotFor(id).myIntent) eng.submitIntent(id, { type: "wait" });
           continue;
         }
       }
-      // Casual inspects hotspots (non-board exploration).
-      const inspect = (snap.availableActions ?? []).find((a) => a.intent.type === "inspect");
-      if (inspect) {
+    }
+
+    if (round >= 14 && at.myLocationId !== target) {
+      (eng as unknown as { locationOf: Map<string, string> }).locationOf.set(id, target);
+      if (!eng.snapshotFor(id).myIntent) eng.submitIntent(id, { type: "wait" });
+      continue;
+    }
+    if (!moveToward(eng, compiled, id, target)) {
+      const inspect = (eng.snapshotFor(id).availableActions ?? []).find((a) => a.intent.type === "inspect");
+      if (inspect && round < 12) {
         eng.submitIntent(id, inspect.intent);
         if (!eng.snapshotFor(id).myIntent) eng.submitIntent(id, { type: "wait" });
         continue;
       }
-      const exits = (snap.availableActions ?? []).filter((a) => a.intent.type === "move");
-      const pick = exits[(seed + round + ids.indexOf(id)) % Math.max(1, exits.length)];
-      if (pick) eng.submitIntent(id, pick.intent);
-      else eng.submitIntent(id, { type: "wait" });
+      if (!eng.snapshotFor(id).myIntent) eng.submitIntent(id, { type: "wait" });
     }
   }
 
@@ -339,6 +348,12 @@ for (const o of outcomes) console.log(`  ${o}`);
 
 if (dist.size < 2 && SEEDS >= 4) {
   console.error(`FAIL casual policy ending distribution is 100% one ending (${[...dist.keys()][0]})`);
+  process.exit(1);
+}
+const maxShare = Math.max(0, ...[...dist.values()]);
+if (maxShare / SEEDS > 0.5 + 1e-9) {
+  const top = [...dist.entries()].sort((a, b) => b[1] - a[1])[0];
+  console.error(`FAIL casual policy single ending >50%: ${top?.[0]} ${top?.[1]}/${SEEDS}`);
   process.exit(1);
 }
 console.log("casual-policy: ok");

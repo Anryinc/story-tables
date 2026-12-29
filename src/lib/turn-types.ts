@@ -164,7 +164,7 @@ export type CharacterOption = {
   /** Краткая вводная для игрока (если задана — вместо blurb в деле). */
   briefing?: string;
   /** Личная цель персонажа на партию. */
-  personalGoal?: { title: string; body: string };
+  personalGoal?: { title: string; body: string; progressHint?: string };
   /** Путь и последовательность, если заданы. */
   pathway?: string;
   abilities: CharacterAbilityLine[];
@@ -235,8 +235,17 @@ export type FinaleProposalView = {
   consequence: string;
   proposedByName: string;
   locationName: string;
-  /** Seconds left before auto-resolve with current ayes (null = wait for all present). */
-  secondsLeft: number | null;
+  /** Plain-language voting rule shown in the UI. */
+  ruleText: string;
+  /** Ayes needed among those present (unanimous). */
+  ayesNeeded: number;
+  ayesCount: number;
+  naysCount: number;
+  betrayCount: number;
+  /** Rounds left before timeout resolves the proposal. */
+  roundsLeft: number;
+  /** What happens on timeout / tie. */
+  timeoutRule: string;
   presentNames: string[];
   votes: { name: string; vote: "aye" | "nay" | "betray" | null; here: boolean }[];
   myVote: "aye" | "nay" | "betray" | null;

@@ -64,7 +64,17 @@ function roundsWord(n: number): string {
 const WOUND_CURE_HINT =
   "Лечение: действие «Перевязать раны», шкафчик в заводском лазарете, перевязка у Бёрка в аптеке, либо 2 раунда покоя.";
 
-const FINALE_VOTE_ROUNDS = 1;
+const FINALE_VOTE_ROUNDS = 2;
+
+const ITEM_LABELS_RU: Record<string, string> = {
+  item_lead_casket: "свинцовый саркофаг",
+  item_raw_meat_salt: "мясо и соль",
+  item_sewer_keys: "ключи Хозяина",
+  item_weiss_ruler: "латунная линейка Вайса",
+  item_mi9_warrant: "мандат MI9",
+  item_crane_journal: "дневник Крейн",
+  item_glass_shard: "осколок хора",
+};
 
 type FinaleProposal = {
   presenceId: string;
@@ -283,7 +293,11 @@ export class TurnEngine {
         blurb: c.blurb,
         briefing: c.briefing || c.blurb,
         personalGoal: c.secretObjective
-          ? { title: c.secretObjective.title, body: c.secretObjective.body }
+          ? {
+              title: c.secretObjective.title,
+              body: c.secretObjective.body,
+              progressHint: c.secretObjective.progressHint,
+            }
           : undefined,
         pathway:
           path && seq ? `${path.nameRu} · C${seq.rank} · ${seq.nameRu}` : undefined,
@@ -1479,10 +1493,12 @@ export class TurnEngine {
         (c.hideIfFlag && this.flags[c.hideIfFlag]) ||
         (c.hideIfFlags?.some((f) => this.flags[f]) ?? false);
       if (hidden) continue;
+      // Role-only finale actions: hide from other seats (not just lock).
+      if (c.requiresCharacterId && ctx.characterId !== c.requiresCharacterId) continue;
       const open = gateOpen(c, this.flags, ctx);
       const interesting =
         Boolean(c.availabilityHint) ||
-        /финал|попытка|саркофаг|сигнал|бой|сломить|скоб|башн|насосн/i.test(c.label);
+        /финал|попытка|саркофаг|сигнал|бой|сломить|скоб|башн|насосн|личн/i.test(c.label);
       if (open) {
         out.push({
           id: c.id,
@@ -1494,19 +1510,26 @@ export class TurnEngine {
       if (!interesting) continue;
       let lockHint = "недоступно вам сейчас";
       if (c.requiresItemId && !(ctx.itemIds?.has(c.requiresItemId))) {
-        lockHint = `недоступно: нужен предмет «${c.requiresItemId.replace(/^item_/, "").replace(/_/g, " ")}»`;
+        const itemName =
+          ITEM_LABELS_RU[c.requiresItemId] ??
+          c.requiresItemId.replace(/^item_/, "").replace(/_/g, " ");
+        lockHint = `недоступно: нужен предмет «${itemName}» (ищите у Холт в лавке «Улей» / на верстаке)`;
       } else if (c.requiresAllFlags?.includes("ded_choir_truth_known") && !this.flags.ded_choir_truth_known) {
         lockHint = "недоступно: нужен вывод о правде хора на Доске";
       } else if (c.requiresFlag === "mi9_deal_active" && !this.flags.mi9_deal_active) {
-        lockHint = "недоступно: нужен договор с MI9";
+        lockHint = "недоступно: нужен договор с MI9 (трактир / Грив)";
+      } else if (
+        (c.requiresFlag === "crane_neutralized" ||
+          c.requiresAllFlags?.includes("crane_neutralized")) &&
+        !this.flags.crane_neutralized
+      ) {
+        lockHint = "недоступно: сначала обезвредьте Крейн (бой / правда плит)";
       } else if (c.requiresFlag === "false_choir_trusted" && !this.flags.false_choir_trusted) {
         lockHint = "недоступно: нужно сначала поверить видению хора";
-      } else if (c.requiresAllFlags?.includes("crane_neutralized") && !this.flags.crane_neutralized) {
-        lockHint = "недоступно: сначала обезвредьте Крейн";
       } else if (c.requiresAllFlags?.includes("node1_tower_disabled") && !this.flags.node1_tower_disabled) {
         lockHint = "недоступно: сначала стравите Башню в Червуде";
       } else if (c.availabilityHint) {
-        lockHint = `недоступно: условие — ${c.availabilityHint.replace(/^доступно, потому что /i, "")}`;
+        lockHint = `недоступно: условие — ${c.availabilityHint.replace(/^доступно[,:]?\s*(потому что\s*)?/i, "")}`;
       }
       out.push({
         id: c.id,
@@ -1587,11 +1610,12 @@ export class TurnEngine {
     };
     const proposer = this.seats.find((s) => s.clientId === clientId)?.displayName ?? "Игрок";
     const locName = locationName(this.graph, opts.locationId);
+    const n = Math.max(1, present.length);
     for (const s of this.players()) {
       const here = this.locationOf.get(s.clientId) === opts.locationId;
       const body = here
-        ? `${proposer} предлагает: «${opts.label}». ${opts.consequence} Нужно согласие всех, кто сейчас в «${locName}». Можно голосовать «за», «против» или «предать» (личное противоречие). У остальных есть ~${FINALE_VOTE_ROUNDS} раунд, чтобы подойти.`
-        : `${proposer} запускает финальное решение в «${locName}»: «${opts.label}». Успейте подойти и проголосовать, иначе решат те, кто уже на месте.`;
+        ? `${proposer} предлагает: «${opts.label}». ${opts.consequence}\n\nПравило: нужно единогласие всех присутствующих в «${locName}» (${n} из ${n} «за»). «Против» блокирует. «Предать» срывает предложение и может подменить исход. У остальных ~${FINALE_VOTE_ROUNDS} раунд, чтобы подойти. По таймауту без единогласия предложение отклоняется.`
+        : `${proposer} запускает финальное решение в «${locName}»: «${opts.label}». Успейте подойти: голосуют только те, кто на месте; нужно единогласие присутствующих.`;
       this.pushPopup(s.clientId, "Групповой финал", body, this.round);
     }
     this.lastResultOf.set(clientId, `Предложено группе: ${opts.label}`);
@@ -1600,7 +1624,7 @@ export class TurnEngine {
       this.pushPopup(
         clientId,
         "Подтверждение",
-        "Вы одни на месте. Нажмите «Подтвердить за группу», чтобы закрыть дело этим выбором — или «Против», чтобы отменить.",
+        "Вы одни на месте. Нажмите «Подтвердить за группу» ещё раз, чтобы закрыть дело — или «Против» / «Предать», чтобы отменить.",
         this.round,
       );
     } else {
@@ -1639,12 +1663,54 @@ export class TurnEngine {
       if (ch === "char_martin" && prop.choiceId === "silence") {
         this.flags.martin_opposed_silence = true;
       }
+      // Immediate sabotage: betrayal always breaks the current proposal.
+      this.lastResultOf.set(clientId, "Голос: предательство — предложение сорвано");
+      this.resolveBetrayalSabotage(prop, clientId);
+      return { ok: true as const };
     }
-    const label =
-      vote === "aye" ? "за" : vote === "nay" ? "против" : "предательство / личный отказ";
+    const label = vote === "aye" ? "за" : "против";
     this.lastResultOf.set(clientId, `Голос: ${label}`);
     this.tryResolveFinaleProposal();
     return { ok: true as const };
+  }
+
+  /** Betrayal vetoes the proposal and may force an alternate costly outcome. */
+  private resolveBetrayalSabotage(prop: FinaleProposal, betrayerId: string) {
+    const betrayer = this.seats.find((s) => s.clientId === betrayerId);
+    const name =
+      (betrayer?.characterId ? this.charById(betrayer.characterId)?.givenName : null) ||
+      betrayer?.displayName ||
+      "Кто-то";
+    this.flags.finale_betrayed = true;
+    let outcome =
+      `${name} предаёт общий план у сосуда. Предложение «${prop.label}» сорвано — группа должна выбрать снова.`;
+    // Silence deal: saboteur forces a blast stop instead of a quiet bargain.
+    if (prop.choiceId === "silence" || prop.choiceId === "seal_choir") {
+      this.flags.end_trigger_blast = true;
+      this.flags.silence_vetoed = true;
+      outcome =
+        `${name} срывает сделку с тишиной и рвёт главный контур. Город спасён ценой взрыва на насосной — это не тихий договор.`;
+    } else if (prop.choiceId === "mi9") {
+      this.flags.victor_betrayed_mi9 = true;
+      this.clearFlags(["end_trigger_mi9"]);
+      outcome = `${name} срывает сигнал Гриву. Корона не забирает сосуд этим ходом — ищите другой финал.`;
+    } else if (prop.choiceId === "seal" || prop.source === "item") {
+      this.clearFlags(["end_trigger_morning"]);
+      outcome = `${name} мешает запечатать саркофаг. Крышка не села — попробуйте снова или выберите другой путь.`;
+    }
+    for (const s of this.players()) {
+      this.pushPopup(s.clientId, "Предательство у финала", outcome, this.round);
+      this.addMemory(s.clientId, {
+        id: `finale:betray:${prop.choiceId}:${this.round}`,
+        title: "Предательство у финала",
+        body: outcome,
+        source: "Групповой финал",
+      });
+    }
+    this.finaleProposal = null;
+    delete this.flags[`finale_solo_pending:${prop.choiceId}`];
+    delete this.flags[`finale_solo_confirm:${prop.choiceId}`];
+    this.pendingEncounter.clear();
   }
 
   private tryResolveFinaleProposal() {
@@ -1658,33 +1724,34 @@ export class TurnEngine {
       return;
     }
     const ayes = present.filter((s) => prop.votes.get(s.clientId) === "aye");
-    const nays = present.filter((s) => {
-      const v = prop.votes.get(s.clientId);
-      return v === "nay" || v === "betray";
-    });
+    const nays = present.filter((s) => prop.votes.get(s.clientId) === "nay");
+    const betrays = present.filter((s) => prop.votes.get(s.clientId) === "betray");
     const allVoted = present.every((s) => prop.votes.has(s.clientId));
-    const allAye = present.length > 1 && present.every((s) => prop.votes.get(s.clientId) === "aye");
+    const unanimousAye = present.every((s) => prop.votes.get(s.clientId) === "aye");
     const timedOut = this.round > prop.deadlineRound;
     const soloOk =
       present.length === 1 && Boolean(this.flags[`finale_solo_confirm:${prop.choiceId}`]);
 
-    const pass =
-      allAye ||
-      soloOk ||
-      (timedOut && ayes.length > nays.length) ||
-      (allVoted && present.length > 1 && ayes.length > nays.length);
+    // Unanimous consent of those present (matches «согласие всех» on the card).
+    const pass = present.length === 1 ? soloOk : allVoted && unanimousAye;
 
     const fail =
-      (allVoted && present.length > 1 && ayes.length <= nays.length) ||
-      (timedOut && ayes.length <= nays.length) ||
+      betrays.length > 0 ||
+      (allVoted && !unanimousAye) ||
+      (timedOut && !unanimousAye) ||
       (present.length === 1 && prop.votes.get(present[0]!.clientId) === "nay");
+
+    if (betrays.length > 0) {
+      this.resolveBetrayalSabotage(prop, betrays[0]!.clientId);
+      return;
+    }
 
     if (fail) {
       for (const s of this.players()) {
         this.pushPopup(
           s.clientId,
           "Решение отклонено",
-          `Группа не приняла «${prop.label}». Можно предложить другой финал.`,
+          `Нет единогласия по «${prop.label}» (${ayes.length} за / ${nays.length} против из ${present.length} на месте). Предложение снято — можно выбрать другой финал.`,
           this.round,
         );
       }
@@ -1782,6 +1849,10 @@ export class TurnEngine {
     const presentIds = new Set(present.map((s) => s.clientId));
     const proposer = this.seats.find((s) => s.clientId === prop.proposedBy);
     const roundsLeft = Math.max(0, prop.deadlineRound - this.round + 1);
+    const ayesCount = present.filter((s) => prop.votes.get(s.clientId) === "aye").length;
+    const naysCount = present.filter((s) => prop.votes.get(s.clientId) === "nay").length;
+    const betrayCount = present.filter((s) => prop.votes.get(s.clientId) === "betray").length;
+    const ayesNeeded = Math.max(1, present.length);
     return {
       presenceId: prop.presenceId,
       choiceId: prop.choiceId,
@@ -1789,7 +1860,14 @@ export class TurnEngine {
       consequence: prop.consequence,
       proposedByName: proposer?.displayName ?? "Игрок",
       locationName: locationName(this.graph, prop.locationId),
-      secondsLeft: null,
+      ruleText: `Единогласие присутствующих: нужно ${ayesNeeded} «за» из ${ayesNeeded} на месте. «Против» блокирует. «Предать» срывает план и может подменить исход.`,
+      ayesNeeded,
+      ayesCount,
+      naysCount,
+      betrayCount,
+      roundsLeft,
+      timeoutRule:
+        "По таймауту без полного единогласия предложение отклоняется (не проходит большинством).",
       presentNames: present.map((s) => {
         const ch = s.characterId ? this.charById(s.characterId) : null;
         return ch?.givenName || s.displayName;

@@ -364,7 +364,7 @@ export const ITEMS = {
         targetId: "und_resonator_chamber",
         outcomeTitle: "Саркофаг закрыт",
         outcomeBody: "Крышка обрывает колыбельную на полуслове.",
-        requiresAllFlags: ["node1_tower_disabled", "crane_neutralized"],
+        requiresFlag: "crane_neutralized",
         setFlags: ["end_trigger_morning"],
         addCounters: [{ id: "cnt_clara_rescued_workers", by: 2 }],
       },

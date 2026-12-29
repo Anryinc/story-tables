@@ -50,6 +50,15 @@ export const npc_greave: Part = {
                 setFlags: ["victor_betrayed_mi9", "cut_off"],
                 setNpcAttitude: { npcId: "npc_greave", attitude: "cut_off" },
               },
+              {
+                id: "observing_pub_signal",
+                label: "Нам нужен ваш отряд у Камеры — дайте сигнал",
+                reply: "Грив (кивает коротко): «Договорились. Когда будете у сосуда — поднимите мандат или просто крикните моё имя в трубу. Мои люди спустятся без колоколов».",
+                once: true,
+                requiresAnyFlags: ["prep_window_open", "mid_pressure", "ded_crane_exposed"],
+                setFlags: ["mi9_deal_active", "deal_struck"],
+                grantItem: itemOf("item_mi9_warrant"),
+              },
             ],
           },
           "expo_handler": {

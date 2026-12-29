@@ -61,6 +61,15 @@ export const npc_holt: Part = {
                 grantItem: itemOf("item_lead_casket"),
               },
               {
+                id: "workshop_base_casket_ready",
+                label: "Нам нужен свинцовый саркофаг — сеть уже гудит",
+                reply: "Холт (не спорит, кладёт ключ на верстак): «Берите. Сначала Башня, потом Камера. Сделка с тишиной — для тех, кто не хочет жить с чистой совестью».",
+                once: true,
+                requiresAnyFlags: ["casket_ready", "mid_pressure", "prep_window_open"],
+                setFlags: ["allied_reinforcement"],
+                grantItem: itemOf("item_lead_casket"),
+              },
+              {
                 id: "workshop_base_3",
                 label: "Вот чертёж из стола Вайса. На штампе — инициалы L.H.",
                 reply: "Холт (проводит пальцем по штампу «L.H.»): «Ах вот оно что... Мисс Харт забыла упомянуть, что именно она считала резонансный шаг. Благодарю за честность. Вы получаете допуск к саркофагу — а мисс Харт я задам пару вопросов сразу после того, как мы закроем трубы».",

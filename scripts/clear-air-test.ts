@@ -243,6 +243,68 @@ function finishParty(seats: Seat[], label: string) {
   );
 }
 
+function setLoc(eng: TurnEngine, clientId: string, loc: string) {
+  (eng as unknown as { locationOf: Map<string, string> }).locationOf.set(clientId, loc);
+}
+
+function playBetrayalSabotage() {
+  const seats: Seat[] = [
+    { clientId: "host", characterId: "char_lily" },
+    { clientId: "p2", characterId: "char_edith" },
+  ];
+  const { eng, host } = makeEngine(seats);
+  const ids = seats.map((s) => s.clientId);
+  closeRound(eng, host, ids);
+  forceFlags(eng, ["crane_neutralized", "unlock_und_resonator_chamber"]);
+  for (const id of ids) setLoc(eng, id, "und_resonator_chamber");
+  const choirId = "pr_ent_glass_choir_und_resonator_chamber";
+  const opened = eng.openEncounter(host, choirId);
+  check(opened.ok, `betrayal: open choir (${opened.ok ? "ok" : (opened as { error?: string }).error})`);
+  const enc = eng.snapshotFor(host).pendingEncounter;
+  const silence = enc?.choices.find((c) => c.id === "silence" && !c.locked);
+  check(Boolean(silence), "betrayal: silence choice open after crane");
+  if (!silence || !enc) return;
+  const propose = eng.submitIntent(host, {
+    type: "encounter",
+    presenceId: enc.presenceId,
+    choiceId: "silence",
+  });
+  check(propose.ok, "betrayal: propose silence");
+  const prop = eng.snapshotFor(host).finaleProposal;
+  check(Boolean(prop?.ruleText?.includes("Единогласие")), "betrayal: vote UI rule mentions unanimity");
+  check((prop?.ayesNeeded ?? 0) === 2, `betrayal: ayesNeeded=2 (got ${prop?.ayesNeeded})`);
+  const nayBlock = eng.submitIntent("p2", { type: "finale_vote", vote: "nay" });
+  check(nayBlock.ok, "betrayal: nay accepted");
+  check(!eng.snapshotFor(host).finaleProposal, "betrayal: nay clears proposal");
+  check(eng.snapshotFor(host).phase !== "ended", "betrayal: nay does not end game");
+
+  // Re-propose and betray → blast swap
+  eng.openEncounter(host, choirId);
+  const enc2 = eng.snapshotFor(host).pendingEncounter;
+  check(Boolean(enc2?.choices.some((c) => c.id === "silence" && !c.locked)), "betrayal: silence still available");
+  eng.submitIntent(host, {
+    type: "encounter",
+    presenceId: enc2!.presenceId,
+    choiceId: "silence",
+  });
+  const betray = eng.submitIntent("p2", { type: "finale_vote", vote: "betray" });
+  check(betray.ok, "betrayal: betray vote accepted");
+  const flags = (eng as unknown as { flags: Record<string, boolean> }).flags;
+  check(flags.finale_betrayed === true, "betrayal: finale_betrayed flag");
+  check(flags.silence_vetoed === true, "betrayal: silence_vetoed flag");
+  check(flags.end_trigger_blast === true, "betrayal: blast trigger set");
+  const ends = endingIds(eng, host);
+  check(
+    ends.includes("end_cost_of_stopping") && eng.snapshotFor(host).phase === "ended",
+    `betrayal: ends in blast not silence (${ends.join(",") || "none"})`,
+  );
+  const mem = eng.snapshotFor(host).myMemories ?? [];
+  check(
+    mem.some((m) => /предательств|срыва/i.test(`${m.title} ${m.body}`)),
+    "betrayal: feedback memory present",
+  );
+}
+
 console.log("clear-air solvability tests…");
 finishWith(CHAR_2, ["end_trigger_morning", "node1_tower_disabled", "crane_neutralized"], "end_morning_tussock", "morning ending");
 finishWith(CHAR_2, ["end_trigger_mi9"], "end_hidden_price", "MI9 ending");
@@ -252,6 +314,7 @@ playChoirByDeadline(CHAR_2);
 finishParty(CHAR_2, "2-player");
 finishParty(CHAR_6, "6-player");
 playFalseMerrow();
+playBetrayalSabotage();
 
 console.log(`clear-air: ${passes} passed, ${fails.length} failed`);
 if (fails.length) {

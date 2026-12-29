@@ -180,7 +180,15 @@ export function PlayConsole({
       }
     }
     if (pin.kind === "npc") openNpc(pin);
-    else if (pin.inspectId) onInspect(pin.inspectId);
+    else if (pin.inspectId) {
+      if (pin.contested) {
+        const ok = window.confirm(
+          `«${pin.label}» — общая вещь: кто заберёт первым, у остальных она исчезнет. Забрать сейчас?`,
+        );
+        if (!ok) return;
+      }
+      onInspect(pin.inspectId);
+    }
   };
 
   const earlyRound = room.round <= 2;
@@ -237,11 +245,24 @@ export function PlayConsole({
           <p className="brass" style={{ fontSize: 11, margin: 0 }}>Групповой финал</p>
           <h2 style={{ color: "var(--paper)", fontSize: 18, margin: "4px 0" }}>{room.finaleProposal.label}</h2>
           <p className="muted" style={{ fontSize: 14 }}>{room.finaleProposal.consequence}</p>
-          <p className="faint" style={{ fontSize: 12, marginTop: 8 }}>
+          <p className="muted" style={{ fontSize: 13, marginTop: 8, lineHeight: 1.45 }}>
+            {room.finaleProposal.ruleText}
+          </p>
+          <p className="faint" style={{ fontSize: 12, marginTop: 6 }}>
+            На месте ({room.finaleProposal.presentNames.length}):{" "}
+            {room.finaleProposal.presentNames.join(", ") || "—"}
+            {" · "}
+            нужно {room.finaleProposal.ayesNeeded} «за» · сейчас{" "}
+            {room.finaleProposal.ayesCount} за / {room.finaleProposal.naysCount} против
+            {room.finaleProposal.betrayCount ? ` / ${room.finaleProposal.betrayCount} отказ` : ""}
+            {" · "}
+            раундов на голос: {room.finaleProposal.roundsLeft}
+          </p>
+          <p className="faint" style={{ fontSize: 12 }}>
+            {room.finaleProposal.timeoutRule}
+          </p>
+          <p className="faint" style={{ fontSize: 12, marginTop: 4 }}>
             Предложил {room.finaleProposal.proposedByName} · {room.finaleProposal.locationName}
-            {room.finaleProposal.presentNames.length
-              ? ` · на месте: ${room.finaleProposal.presentNames.join(", ")}`
-              : ""}
           </p>
           <p className="faint" style={{ fontSize: 12 }}>
             Голоса:{" "}
@@ -270,7 +291,7 @@ export function PlayConsole({
                 style={{ height: "auto", padding: 12 }}
                 onClick={() => onIntent({ type: "finale_vote", vote: "nay" })}
               >
-                Голос · против
+                Голос · против (блокирует)
               </button>
               <button
                 type="button"
@@ -278,7 +299,7 @@ export function PlayConsole({
                 style={{ height: "auto", padding: 12 }}
                 onClick={() => onIntent({ type: "finale_vote", vote: "betray" })}
               >
-                Предать / личный отказ
+                Предать / сорвать план
               </button>
             </div>
           ) : (
@@ -1137,6 +1158,12 @@ export function PlayConsole({
                 <p className="brass" style={{ fontSize: 10, margin: "8px 0 0" }}>ВАША ЦЕЛЬ</p>
                 <p style={{ margin: 0, color: "var(--paper)" }}>{me.personalGoal.title}</p>
                 <p className="muted" style={{ margin: "4px 0 0" }}>{me.personalGoal.body}</p>
+                {me.personalGoal.progressHint ? (
+                  <>
+                    <p className="brass" style={{ fontSize: 10, margin: "8px 0 0" }}>ШАГИ СЕЙЧАС</p>
+                    <p className="muted" style={{ margin: 0 }}>{me.personalGoal.progressHint}</p>
+                  </>
+                ) : null}
               </>
             ) : null}
             {room.caseHowEnds ? (

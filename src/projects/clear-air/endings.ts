@@ -296,6 +296,16 @@ export const endings: EndingRule[] = [
   withPersonal({
     id: "end_morning_tussock",
     title: "Утро над Тассоком",
+    priority: 99,
+    when: {
+      requiresAllFlags: ["end_trigger_morning", "crane_neutralized"],
+      hideIfFlags: ["end_trigger_mi9", "end_trigger_blast"],
+    },
+    body: "Под землёй тяжёлая крышка Свинцового саркофага обрывает четырёхнотную колыбельную на полуслове. Питер Шоу вспоминает имя дочери, сироты Восточного района впервые засыпают без кошмаров. Машинный разум и Ночные ястребы увозят «Стеклянный хор» под печать; Элеонора Крейн обезврежена. Если Башню не стравили заранее — пар в Червуде ещё всхлипывает, но город уже дышит.",
+  }),
+  withPersonal({
+    id: "end_morning_tussock",
+    title: "Утро над Тассоком",
     priority: 100,
     when: {
       requiresAllFlags: ["end_trigger_morning", "node1_tower_disabled", "crane_neutralized"],

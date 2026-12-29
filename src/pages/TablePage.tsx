@@ -57,14 +57,29 @@ export function TablePage() {
     if (projectId) sessionStorage.setItem("story-tables.project", projectId);
   }, [projectId]);
 
-  // Clear sticky lobby start error once enough roles are claimed.
+  // Clear sticky lobby start error once enough roles are claimed (or game started).
   useEffect(() => {
-    if (!room || room.status !== "lobby") return;
+    if (!room) return;
+    if (room.status === "playing" || room.status === "ended") {
+      if (err?.includes("минимум")) setErr(null);
+      return;
+    }
+    if (room.status !== "lobby") return;
     const min = pack?.playersMin ?? 2;
-    if (room.takenCharacterIds.length >= min && err?.includes("минимум")) {
+    const claimed =
+      room.takenCharacterIds.length ||
+      (room.party ?? []).filter((p) => p.playing || Boolean(p.name)).length;
+    const playingSeats = (room.party ?? []).filter((p) => p.playing).length;
+    if ((claimed >= min || playingSeats >= min) && err?.includes("минимум")) {
       setErr(null);
     }
-  }, [room?.status, room?.takenCharacterIds.length, pack?.playersMin, err]);
+  }, [
+    room?.status,
+    room?.takenCharacterIds.length,
+    room?.party,
+    pack?.playersMin,
+    err,
+  ]);
 
   useEffect(() => {
     if (!pack || !code) return;
@@ -574,8 +589,16 @@ export function TablePage() {
               type="button"
               className="btn btn-primary"
               style={{ width: "100%", marginTop: 16 }}
-              disabled={!room.takenCharacterIds.length}
+              disabled={
+                !room.takenCharacterIds.length ||
+                room.takenCharacterIds.length < (pack.playersMin ?? 2)
+              }
               onClick={() => {
+                const min = pack.playersMin ?? 2;
+                if (room.takenCharacterIds.length < min) {
+                  setErr(`Нужно минимум ${min} игроков`);
+                  return;
+                }
                 const r = engineRef.current?.start(clientId);
                 if (r && !r.ok) setErr(r.error ?? "Ошибка");
                 else setErr(null);
