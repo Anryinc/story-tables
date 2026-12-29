@@ -1,4 +1,50 @@
+import type { SceneFraming } from "@/lib/scenario/effects";
 import type { SceneHotspot } from "@/lib/turn-types";
+
+function objectPosition(framing?: SceneFraming): string {
+  const anchor = framing?.anchor ?? "bottom";
+  switch (anchor) {
+    case "top":
+      return "center top";
+    case "center":
+      return "center center";
+    case "left":
+      return "left center";
+    case "right":
+      return "right center";
+    case "bottom":
+    default:
+      return "center bottom";
+  }
+}
+
+function objectFit(framing?: SceneFraming): "contain" | "cover" {
+  const crop = framing?.crop ?? "full";
+  if (crop === "bust" || crop === "closeup") return "cover";
+  return "contain";
+}
+
+function framedBox(pin: SceneHotspot): { left: number; top: number; w: number; h: number } {
+  const scale = framingScale(pin.framing);
+  const w = pin.w * scale;
+  const h = pin.h * scale;
+  // Keep the same anchor point (bottom-center of original box by default)
+  const anchor = pin.framing?.anchor ?? "bottom";
+  let left = pin.x - (w - pin.w) / 2;
+  let top = pin.y;
+  if (anchor === "bottom") top = pin.y + pin.h - h;
+  else if (anchor === "center") top = pin.y - (h - pin.h) / 2;
+  else if (anchor === "top") top = pin.y;
+  return { left, top, w, h };
+}
+
+function framingScale(framing?: SceneFraming): number {
+  const base = framing?.scale ?? 1;
+  if (framing?.crop === "closeup") return base * 1.15;
+  if (framing?.crop === "bust") return base * 1.05;
+  if (framing?.crop === "half") return base * 0.85;
+  return base;
+}
 
 export function LocationScene({
   image,
@@ -13,7 +59,9 @@ export function LocationScene({
   onInspect: (inspectId: string) => void;
   onTalk: (pin: SceneHotspot) => void;
 }) {
-  const pins = hotspots ?? [];
+  const pins = [...(hotspots ?? [])].sort(
+    (a, b) => (a.framing?.zIndex ?? 0) - (b.framing?.zIndex ?? 0),
+  );
   if (!image && pins.length === 0) return null;
   return (
     <div
@@ -48,29 +96,35 @@ export function LocationScene({
             fontSize: 28,
             lineHeight: 1.1,
             pointerEvents: "none",
+            zIndex: 20,
           }}
         >
           {title}
         </div>
       ) : null}
       {pins.map((pin, index) => {
-        if (pin.kind === "npc") {
+        if (pin.kind === "npc" || pin.image) {
+          const box = framedBox(pin);
           return (
             <button
               key={pin.id}
               type="button"
               aria-label={pin.label}
-              onClick={() => onTalk(pin)}
+              onClick={() => {
+                if (pin.kind === "npc") onTalk(pin);
+                else if (pin.inspectId) onInspect(pin.inspectId);
+              }}
               style={{
                 position: "absolute",
-                left: `${pin.x}%`,
-                top: `${pin.y}%`,
-                width: `${pin.w}%`,
-                height: `${pin.h}%`,
+                left: `${box.left}%`,
+                top: `${box.top}%`,
+                width: `${box.w}%`,
+                height: `${box.h}%`,
                 padding: 0,
                 border: "none",
                 background: "transparent",
                 cursor: "pointer",
+                zIndex: pin.framing?.zIndex ?? 1,
               }}
             >
               {pin.image ? (
@@ -80,11 +134,13 @@ export function LocationScene({
                   style={{
                     width: "100%",
                     height: "100%",
-                    objectFit: "contain",
-                    objectPosition: "center bottom",
+                    objectFit: objectFit(pin.framing),
+                    objectPosition: objectPosition(pin.framing),
                     display: "block",
                     pointerEvents: "none",
-                    filter: "drop-shadow(0 10px 8px rgba(0,0,0,0.55)) drop-shadow(0 2px 2px rgba(0,0,0,0.4))",
+                    transform: pin.framing?.flipX ? "scaleX(-1)" : undefined,
+                    filter:
+                      "drop-shadow(0 10px 8px rgba(0,0,0,0.55)) drop-shadow(0 2px 2px rgba(0,0,0,0.4))",
                   }}
                 />
               ) : null}
@@ -114,6 +170,7 @@ export function LocationScene({
               display: "grid",
               placeItems: "center",
               cursor: "pointer",
+              zIndex: pin.framing?.zIndex ?? 1,
             }}
           >
             <span

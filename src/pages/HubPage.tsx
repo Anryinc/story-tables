@@ -8,7 +8,9 @@ import {
   listStoredScenarios,
   saveScenario,
 } from "@/lib/scenario/store";
+import { isBundledNewer } from "@/lib/scenario/resolve";
 import { seedScenarioToStudio } from "@/lib/scenario/seed";
+import { getStoredScenario, unhideScenario } from "@/lib/scenario/store";
 import { getBundledScenario, listBundledScenarios } from "@/projects/bundled";
 
 type ShelfCard = { doc: ScenarioDocument; fromCode: boolean };
@@ -41,13 +43,21 @@ export function HubPage() {
   const cards: ShelfCard[] = useMemo(() => {
     const own = stored
       .filter((doc) => !hidden.has(doc.manifest.id))
-      .map((doc) => ({ doc, fromCode: false }));
+      .map((doc) => ({ doc, fromCode: Boolean(getBundledScenario(doc.manifest.id)) }));
     const known = new Set(own.map((c) => c.doc.manifest.id));
     const baked = listBundledScenarios()
       .filter((doc) => !known.has(doc.manifest.id) && !hidden.has(doc.manifest.id))
       .map((doc) => ({ doc, fromCode: true }));
     return [...own, ...baked];
   }, [stored, hidden]);
+
+  const refreshFromCode = (id: string) => {
+    const bundled = getBundledScenario(id);
+    if (!bundled) return;
+    unhideScenario(id);
+    seedScenarioToStudio(bundled, true);
+    refresh();
+  };
 
   const current = cards.find((c) => c.doc.manifest.id === currentId) ?? null;
 
@@ -255,6 +265,11 @@ export function HubPage() {
         >
           {cards.map(({ doc, fromCode }) => {
             const selected = currentId === doc.manifest.id;
+            const bundled = getBundledScenario(doc.manifest.id);
+            const storedCopy = getStoredScenario(doc.manifest.id);
+            const codeNewer =
+              Boolean(bundled && storedCopy) &&
+              isBundledNewer(storedCopy!.manifest.version, bundled!.manifest.version);
             return (
               <article
                 key={doc.manifest.id}
@@ -282,7 +297,7 @@ export function HubPage() {
                         aria-label={`Править ${doc.manifest.title}`}
                         onClick={(e) => {
                           e.stopPropagation();
-                          if (fromCode) seedScenarioToStudio(doc, false);
+                          if (fromCode && !storedCopy) seedScenarioToStudio(doc, false);
                         }}
                         style={iconBtn("left")}
                       >
@@ -314,14 +329,31 @@ export function HubPage() {
                   <p className="muted" style={{ fontSize: 13 }}>
                     {doc.manifest.blurb}
                   </p>
-                  <Link
-                    className="btn btn-primary"
-                    to={`/project/${doc.manifest.id}`}
-                    onClick={(e) => e.stopPropagation()}
-                    style={{ marginTop: 12 }}
-                  >
-                    Играть
-                  </Link>
+                  <p className="muted" style={{ fontSize: 11, marginTop: 4 }}>
+                    v{doc.manifest.version}
+                    {codeNewer ? " · в коде новее" : ""}
+                  </p>
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 12 }}>
+                    <Link
+                      className="btn btn-primary"
+                      to={`/project/${doc.manifest.id}`}
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      Играть
+                    </Link>
+                    {bundled && storedCopy ? (
+                      <button
+                        type="button"
+                        className="btn"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          refreshFromCode(doc.manifest.id);
+                        }}
+                      >
+                        Обновить из кода
+                      </button>
+                    ) : null}
+                  </div>
                 </div>
               </article>
             );

@@ -71,6 +71,13 @@ export function TablePage() {
       pack.loreBaseId,
       pack.playersMax,
       pack.initialFlags,
+      {
+        playersMin: pack.playersMin,
+        endings: pack.endings,
+        worldEvents: pack.worldEvents,
+        initialCounters: pack.initialCounters,
+        deductions: pack.deductions,
+      },
     );
     const saved = loadTable(code);
     const canRestore =
@@ -367,6 +374,53 @@ export function TablePage() {
           </section>
         ) : null}
 
+        {room.hostBoards && room.hostBoards.length > 0 ? (
+          <section style={{ marginTop: 20, display: "grid", gap: 12 }}>
+            <p className="brass" style={{ fontSize: 11, margin: 0 }}>
+              Доски улик (общее)
+            </p>
+            {room.hostBoards.map((b) => (
+              <article key={b.locationId} className="card">
+                <h2 className="font-display" style={{ color: "var(--paper)", margin: "0 0 6px", fontSize: 22 }}>
+                  {b.locationName}
+                </h2>
+                <p className="muted" style={{ fontSize: 13 }}>
+                  Участники: {b.participantNames.join(", ") || "—"}
+                </p>
+                <h3 style={{ fontSize: 13, color: "var(--brass)" }}>На доске</h3>
+                {b.boardClues.length === 0 ? (
+                  <p className="faint" style={{ fontSize: 12 }}>Пусто</p>
+                ) : (
+                  b.boardClues.map((c) => (
+                    <div key={`${c.clueId}:${c.placedByClientId}`} style={{ marginBottom: 8 }}>
+                      <p className="faint" style={{ fontSize: 11, margin: 0 }}>
+                        {c.placedByName} · ход {c.round}
+                      </p>
+                      <p style={{ color: "var(--paper)", margin: "2px 0" }}>{c.title}</p>
+                      <p className="muted" style={{ fontSize: 13, margin: 0 }}>{c.body}</p>
+                    </div>
+                  ))
+                )}
+                {b.presented.length ? (
+                  <>
+                    <h3 style={{ fontSize: 13, color: "var(--brass)" }}>Названные выводы</h3>
+                    {b.presented.map((p) => (
+                      <p key={`${p.deductionId}:${p.round}`} className="muted" style={{ fontSize: 13 }}>
+                        {p.title} — {p.byName} (ход {p.round})
+                      </p>
+                    ))}
+                  </>
+                ) : null}
+                {b.log.slice(0, 8).map((l) => (
+                  <p key={l.id} className="faint" style={{ fontSize: 12, margin: "4px 0" }}>
+                    Ход {l.round}: {l.text}
+                  </p>
+                ))}
+              </article>
+            ))}
+          </section>
+        ) : null}
+
         {room.party?.length ? (
           <section className="card" style={{ marginTop: 20 }}>
             <p className="brass" style={{ fontSize: 11 }}>
@@ -374,18 +428,57 @@ export function TablePage() {
             </p>
             <div style={{ display: "grid", gap: 6, marginTop: 8 }}>
               {room.party.map((p) => (
-                <div key={p.clientId} style={{ fontSize: 14 }}>
-                  <span style={{ color: "var(--paper)" }}>{p.name}</span>
-                  <span className="muted">
-                    {" "}
-                    —{" "}
-                    {p.playing ? p.locationName ?? "ещё не в комнате" : "без роли"}
-                    {room.status === "playing" && p.playing
-                      ? p.ready
-                        ? " · ход сдан"
-                        : " · ждём ход"
-                      : ""}
-                  </span>
+                <div
+                  key={p.clientId}
+                  style={{
+                    fontSize: 14,
+                    display: "flex",
+                    flexWrap: "wrap",
+                    gap: 8,
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                  }}
+                >
+                  <div>
+                    <span style={{ color: "var(--paper)" }}>{p.name}</span>
+                    <span className="muted">
+                      {" "}
+                      —{" "}
+                      {p.playing ? p.locationName ?? "ещё не в комнате" : "без роли"}
+                      {p.eliminated ? " · выбыл" : ""}
+                      {p.condition ? ` · ${p.condition}` : ""}
+                      {p.disconnected ? " · нет связи" : ""}
+                      {room.status === "playing" && p.playing && !p.eliminated
+                        ? p.ready
+                          ? " · ход сдан"
+                          : " · ждём ход"
+                        : ""}
+                    </span>
+                  </div>
+                  {room.status === "playing" &&
+                  p.playing &&
+                  !p.eliminated &&
+                  !p.ready &&
+                  p.clientId !== clientId ? (
+                    <button
+                      type="button"
+                      className="btn"
+                      style={{ height: 28, fontSize: 11 }}
+                      onClick={() => {
+                        const eng = engineRef.current as
+                          | (TurnEngine & {
+                              forcePass?: (hostId: string, targetId: string) => { ok: boolean; error?: string };
+                              markDisconnected?: (id: string, v: boolean) => void;
+                            })
+                          | null;
+                        eng?.markDisconnected?.(p.clientId, true);
+                        eng?.forcePass?.(clientId, p.clientId);
+                        pushAll();
+                      }}
+                    >
+                      Пропустить
+                    </button>
+                  ) : null}
                 </div>
               ))}
             </div>

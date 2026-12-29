@@ -7,6 +7,53 @@ export function PopupModal({
   popup: PopupNotice;
   onDismiss: () => void;
 }) {
+  if (popup.kind === "ending") {
+    return (
+      <div
+        style={{
+          position: "fixed",
+          inset: 0,
+          zIndex: 50,
+          background: "rgba(0,0,0,0.82)",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          padding: 20,
+        }}
+      >
+        <div
+          className="card"
+          style={{
+            maxWidth: 420,
+            width: "100%",
+            borderColor: "var(--brass)",
+            background: "linear-gradient(160deg, #2a2218, #14110e)",
+          }}
+        >
+          <p className="brass" style={{ fontSize: 11, letterSpacing: "0.2em", textTransform: "uppercase" }}>
+            Финал · раунд {popup.round}
+          </p>
+          <h1 className="font-display" style={{ color: "var(--paper)", fontSize: 32, margin: "8px 0" }}>
+            {popup.title}
+          </h1>
+          {popup.imageUrl ? (
+            <img
+              src={popup.imageUrl}
+              alt=""
+              style={{ width: "100%", maxHeight: 180, objectFit: "cover", borderRadius: 12 }}
+            />
+          ) : null}
+          <p className="muted" style={{ fontSize: 15, lineHeight: 1.5, whiteSpace: "pre-wrap" }}>
+            {popup.body}
+          </p>
+          <button type="button" className="btn btn-primary" style={{ width: "100%", marginTop: 12 }} onClick={onDismiss}>
+            Принять
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   if (popup.kind === "talk") {
     return (
       <div
