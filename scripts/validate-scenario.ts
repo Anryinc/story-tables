@@ -1,0 +1,265 @@
+/**
+ * Static validation of ScenarioDocument(s): dangling ids, unreachable locations,
+ * unobtainable clues/items, unreachable endings, scene pins without percent coords,
+ * missing image paths under public/.
+ *
+ * Usage:
+ *   npx tsx scripts/validate-scenario.ts
+ *   npx tsx scripts/validate-scenario.ts --fixture
+ */
+import { existsSync } from "node:fs";
+import { resolve } from "node:path";
+import { compileScenario } from "@/lib/scenario/compile";
+import type { ScenarioDocument } from "@/lib/scenario/types";
+import { listBundledScenarios } from "@/projects/bundled";
+import { engineCapabilitiesFixture } from "@/projects/_fixtures/engine-capabilities";
+
+type Issue = { level: "error" | "warn"; msg: string };
+
+function validateDoc(doc: ScenarioDocument, root = process.cwd()): Issue[] {
+  const issues: Issue[] = [];
+  const nodeIds = new Set(doc.nodes.map((n) => n.id));
+  const locIds = new Set(
+    doc.nodes.filter((n) => n.kind === "location").map((n) => n.data.locationId || n.id),
+  );
+  const charIds = new Set((doc.characters ?? []).map((c) => c.id));
+
+  for (const e of doc.edges) {
+    if (!nodeIds.has(e.from)) issues.push({ level: "error", msg: `edge ${e.id}: missing from ${e.from}` });
+    if (!nodeIds.has(e.to)) issues.push({ level: "error", msg: `edge ${e.id}: missing to ${e.to}` });
+  }
+
+  for (const n of doc.nodes) {
+    if (n.kind === "location") {
+      for (const pin of n.data.sceneObjects ?? []) {
+        if (!pin.percent) {
+          issues.push({
+            level: "error",
+            msg: `${n.id} pin ${pin.id}: missing percent:true (will be dropped at compile)`,
+          });
+        }
+        if (pin.linkNodeId && !nodeIds.has(pin.linkNodeId)) {
+          issues.push({ level: "error", msg: `${n.id} pin ${pin.id}: dangling linkNodeId ${pin.linkNodeId}` });
+        }
+        checkImage(pin.url, `${n.id}/${pin.id}`, root, issues);
+      }
+      checkImage(n.data.background, `${n.id} background`, root, issues);
+      for (const b of n.data.backgrounds ?? []) checkImage(b.url, `${n.id} bg ${b.id}`, root, issues);
+    }
+    if (n.kind === "npc") checkImage(n.data.portraitUrl, `${n.id} portrait`, root, issues);
+    if (n.data.startLocationId && !locIds.has(n.data.startLocationId)) {
+      issues.push({ level: "error", msg: `${n.id}: bad startLocationId` });
+    }
+    for (const v of n.data.inspectResultVariants ?? []) {
+      if (v.requiresCharacterId && !charIds.has(v.requiresCharacterId)) {
+        issues.push({ level: "warn", msg: `${n.id}: variant character ${v.requiresCharacterId} unknown` });
+      }
+    }
+  }
+
+  for (const c of doc.characters ?? []) {
+    checkImage(c.portraitUrl, `char ${c.id}`, root, issues);
+    if (c.startLocationId && !locIds.has(c.startLocationId)) {
+      issues.push({ level: "error", msg: `character ${c.id}: unknown startLocationId ${c.startLocationId}` });
+    }
+  }
+
+  checkImage(doc.manifest.coverImage, "cover", root, issues);
+
+  // Reachability from start
+  const compiled = compileScenario(doc);
+  const start = compiled.graph.startLocationId;
+  const reachable = new Set<string>();
+  const queue = [start];
+  while (queue.length) {
+    const id = queue.shift()!;
+    if (reachable.has(id)) continue;
+    reachable.add(id);
+    const loc = compiled.graph.locations[id];
+    if (!loc) continue;
+    for (const e of loc.exits) {
+      if (!reachable.has(e.to)) queue.push(e.to);
+    }
+    // unlockLocationId from timeline/world can open locked rooms — treat as potentially reachable
+  }
+  for (const unlock of [
+    ...compiled.timeline.map((t) => t.unlockLocationId),
+    ...compiled.worldEvents.map((e) => e.unlockLocationId),
+    ...(doc.deductions ?? []).map((d) => d.unlockLocationId),
+  ]) {
+    if (unlock) reachable.add(unlock);
+  }
+  // Effects that teleport players also count as reachability
+  const markMove = (obj: unknown) => {
+    if (!obj || typeof obj !== "object") return;
+    const o = obj as Record<string, unknown>;
+    if (typeof o.movePlayerTo === "string") reachable.add(o.movePlayerTo);
+    if (o.moveNpcTo && typeof o.moveNpcTo === "object") {
+      const loc = (o.moveNpcTo as { locationId?: string | null }).locationId;
+      if (typeof loc === "string") reachable.add(loc);
+    }
+    for (const v of Object.values(o)) {
+      if (Array.isArray(v)) v.forEach(markMove);
+      else if (v && typeof v === "object") markMove(v);
+    }
+  };
+  markMove(doc);
+  for (const id of Object.keys(compiled.graph.locations)) {
+    if (!reachable.has(id)) {
+      issues.push({ level: "warn", msg: `location ${id} unreachable from start (no exit path / unlock)` });
+    }
+  }
+
+  // Clues / items referenced
+  const grantClueIds = new Set<string>();
+  const grantItemIds = new Set<string>();
+  const walkEffects = (obj: unknown) => {
+    if (!obj || typeof obj !== "object") return;
+    const o = obj as Record<string, unknown>;
+    if (o.grantClue && typeof o.grantClue === "object") {
+      const c = o.grantClue as { id?: string };
+      if (c.id) grantClueIds.add(c.id);
+    }
+    if (o.clue && typeof o.clue === "object") {
+      const c = o.clue as { id?: string };
+      if (c.id) grantClueIds.add(c.id);
+    }
+    if (o.grantItem && typeof o.grantItem === "object") {
+      const it = o.grantItem as { id?: string };
+      if (it.id) grantItemIds.add(it.id);
+    }
+    if (o.item && typeof o.item === "object") {
+      const it = o.item as { id?: string };
+      if (it.id) grantItemIds.add(it.id);
+    }
+    for (const v of Object.values(o)) {
+      if (Array.isArray(v)) v.forEach(walkEffects);
+      else if (v && typeof v === "object") walkEffects(v);
+    }
+  };
+  walkEffects(doc);
+  walkEffects(compiled.graph);
+
+  if (grantClueIds.size === 0 && (doc.nodes.some((n) => n.kind === "inspect") || (doc.endings?.length ?? 0) > 2)) {
+    // soft — many scenarios have clues
+  }
+
+  // Endings that can never trigger: empty when with impossible character refs
+  for (const ending of doc.endings ?? []) {
+    const w = ending.when ?? {};
+    if (w.requiresFlag && doc.initialFlags?.includes(w.requiresFlag)) continue;
+    if (w.allPlayersIn && !locIds.has(w.allPlayersIn)) {
+      issues.push({ level: "error", msg: `ending ${ending.id}: allPlayersIn unknown location ${w.allPlayersIn}` });
+    }
+    if (w.anyPlayerIn && !locIds.has(w.anyPlayerIn)) {
+      issues.push({ level: "error", msg: `ending ${ending.id}: anyPlayerIn unknown location ${w.anyPlayerIn}` });
+    }
+    if (ending.moveAllTo && !locIds.has(ending.moveAllTo)) {
+      issues.push({ level: "error", msg: `ending ${ending.id}: moveAllTo unknown ${ending.moveAllTo}` });
+    }
+    for (const pp of ending.perPlayer ?? []) {
+      if (pp.characterId && !charIds.has(pp.characterId)) {
+        issues.push({ level: "warn", msg: `ending ${ending.id}: perPlayer character ${pp.characterId} unknown` });
+      }
+    }
+    // Heuristic: ending requires a flag that is never set anywhere
+    if (w.requiresFlag || w.requiresAllFlags?.length) {
+      const needed = [...(w.requiresFlag ? [w.requiresFlag] : []), ...(w.requiresAllFlags ?? [])];
+      const settable = new Set<string>(doc.initialFlags ?? []);
+      const collectFlags = (obj: unknown) => {
+        if (!obj || typeof obj !== "object") return;
+        const o = obj as Record<string, unknown>;
+        if (Array.isArray(o.setFlags)) for (const f of o.setFlags) settable.add(String(f));
+        for (const v of Object.values(o)) {
+          if (Array.isArray(v)) v.forEach(collectFlags);
+          else if (v && typeof v === "object") collectFlags(v);
+        }
+      };
+      collectFlags(doc);
+      for (const f of needed) {
+        if (!settable.has(f) && !f.startsWith("unlock_") && !f.startsWith("ability_used:")) {
+          issues.push({
+            level: "warn",
+            msg: `ending ${ending.id}: flag "${f}" is never set in scenario data`,
+          });
+        }
+      }
+    }
+  }
+
+  // Deductions must reference obtainable clues
+  const obtainableClues = new Set<string>(grantClueIds);
+  for (const d of doc.deductions ?? []) {
+    if (d.locationId && !locIds.has(d.locationId)) {
+      issues.push({ level: "error", msg: `deduction ${d.id}: unknown locationId ${d.locationId}` });
+    }
+    for (const cid of [
+      ...(d.requiresClueIds ?? []),
+      ...(d.requiresAnyClueIds ?? []),
+      ...(d.refutedByClueIds ?? []),
+    ]) {
+      if (!obtainableClues.has(cid)) {
+        issues.push({
+          level: "error",
+          msg: `deduction ${d.id}: clue "${cid}" is never granted in scenario data`,
+        });
+      }
+    }
+    if (d.requiresClueCount != null && d.requiresClueCount < 1) {
+      issues.push({ level: "error", msg: `deduction ${d.id}: requiresClueCount must be >= 1` });
+    }
+    if (d.requiresClueCount != null && (d.requiresAnyClueIds?.length ?? 0) > 0) {
+      if (d.requiresClueCount > (d.requiresAnyClueIds?.length ?? 0)) {
+        issues.push({
+          level: "error",
+          msg: `deduction ${d.id}: requiresClueCount exceeds requiresAnyClueIds length`,
+        });
+      }
+    }
+    if ((d.requiresClueIds?.length ?? 0) === 0 && (d.requiresAnyClueIds?.length ?? 0) === 0) {
+      issues.push({ level: "warn", msg: `deduction ${d.id}: no required clues` });
+    }
+  }
+
+  // Compile sanity
+  if (!compiled.graph.locations[start]) {
+    issues.push({ level: "error", msg: `missing start location ${start}` });
+  }
+
+  return issues;
+}
+
+function checkImage(url: string | undefined, label: string, root: string, issues: Issue[]) {
+  if (!url) return;
+  if (url.startsWith("blob:") || url.startsWith("data:") || url.startsWith("http")) return;
+  const path = url.startsWith("/") ? resolve(root, "public", url.slice(1)) : resolve(root, "public", url);
+  if (!existsSync(path)) {
+    issues.push({ level: "warn", msg: `missing image for ${label}: ${url}` });
+  }
+}
+
+function main() {
+  const withFixture = process.argv.includes("--fixture");
+  const docs = [...listBundledScenarios()];
+  if (withFixture) docs.push(engineCapabilitiesFixture);
+
+  let errors = 0;
+  let warns = 0;
+  for (const doc of docs) {
+    const issues = validateDoc(doc);
+    const head = `[${doc.manifest.id} v${doc.manifest.version}]`;
+    if (!issues.length) {
+      console.log(`OK ${head}`);
+      continue;
+    }
+    for (const i of issues) {
+      console.log(`${i.level.toUpperCase()} ${head} ${i.msg}`);
+      if (i.level === "error") errors += 1;
+      else warns += 1;
+    }
+  }
+  console.log(`Done. ${errors} error(s), ${warns} warning(s).`);
+  if (errors > 0) process.exit(1);
+}
+
+main();

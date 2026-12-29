@@ -1538,6 +1538,93 @@ function NpcInspector({
             </label>
           ))}
         </div>
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6, marginTop: 10 }}>
+          <label className="muted" style={{ fontSize: 11 }}>
+            Масштаб
+            <input
+              type="number"
+              step={0.05}
+              min={0.2}
+              max={3}
+              value={pin.framing?.scale ?? 1}
+              disabled={Boolean(pin.locked)}
+              onChange={(e) =>
+                onPin({
+                  framing: { ...pin.framing, scale: Number(e.target.value) || 1 },
+                })
+              }
+              style={field}
+            />
+          </label>
+          <label className="muted" style={{ fontSize: 11 }}>
+            Z-порядок
+            <input
+              type="number"
+              value={pin.framing?.zIndex ?? 0}
+              disabled={Boolean(pin.locked)}
+              onChange={(e) =>
+                onPin({
+                  framing: { ...pin.framing, zIndex: Number(e.target.value) || 0 },
+                })
+              }
+              style={field}
+            />
+          </label>
+          <label className="muted" style={{ fontSize: 11 }}>
+            Якорь
+            <select
+              value={pin.framing?.anchor ?? "bottom"}
+              disabled={Boolean(pin.locked)}
+              onChange={(e) =>
+                onPin({
+                  framing: {
+                    ...pin.framing,
+                    anchor: e.target.value as "bottom" | "center" | "top" | "left" | "right",
+                  },
+                })
+              }
+              style={field}
+            >
+              <option value="bottom">Низ</option>
+              <option value="center">Центр</option>
+              <option value="top">Верх</option>
+              <option value="left">Лево</option>
+              <option value="right">Право</option>
+            </select>
+          </label>
+          <label className="muted" style={{ fontSize: 11 }}>
+            Кадр
+            <select
+              value={pin.framing?.crop ?? "full"}
+              disabled={Boolean(pin.locked)}
+              onChange={(e) =>
+                onPin({
+                  framing: {
+                    ...pin.framing,
+                    crop: e.target.value as "bust" | "half" | "full" | "closeup",
+                  },
+                })
+              }
+              style={field}
+            >
+              <option value="full">Полный рост</option>
+              <option value="half">По пояс</option>
+              <option value="bust">Бюст</option>
+              <option value="closeup">Крупный план</option>
+            </select>
+          </label>
+        </div>
+        <label className="muted" style={{ fontSize: 12, display: "block", marginTop: 8 }}>
+          <input
+            type="checkbox"
+            checked={Boolean(pin.framing?.flipX)}
+            disabled={Boolean(pin.locked)}
+            onChange={(e) =>
+              onPin({ framing: { ...pin.framing, flipX: e.target.checked } })
+            }
+          />{" "}
+          Отразить по горизонтали
+        </label>
       </Section>
       {base ? (
         <Section title="Путь и зелье">

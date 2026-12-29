@@ -4,28 +4,49 @@ import {
   availableNpcs,
   availableTalkOptions,
   locationName,
+  resolveInspectResult,
+  resolveNpcView,
+  type RuntimeNpcState,
 } from "./graph/runtime";
-import type { Clue, GraphDocument } from "./graph/types";
+import type { Clue, GateContext, GraphDocument } from "./graph/types";
 import { gateOpen, pickLocationImage } from "./graph/types";
 import { newId } from "./ids";
 import { findAbility, getLoreBase } from "./lore/registry";
 import { abilityIdsForSequence, findSequence } from "./lore/types";
 import type { TimelineRule } from "./scenario/compile";
+import type {
+  ContentEffects,
+  DeductionRule,
+  EndingRule,
+  EndingWhen,
+  WorldEventRule,
+} from "./scenario/effects";
 import type { ScenarioCharacter } from "./scenario/types";
+import {
+  restoreNpcRuntime,
+  seedNpcRuntime,
+  serializeNpcRuntime,
+} from "./engine/npc-runtime";
 import { MAX_PARTY } from "@/projects/roster";
 import type {
   ActionIntent,
   ActionOption,
   ActorState,
   CharacterOption,
+  DeductionBoardView,
+  EndingView,
+  EncounterView,
+  HostBoardView,
   InventoryItem,
   JournalEntry,
+  MapLocationView,
   Memory,
   PartySeatView,
   PopupNotice,
   SceneHotspot,
   Seat,
   SharePayload,
+  StatusKind,
   TurnSnapshot,
 } from "./turn-types";
 
@@ -53,7 +74,55 @@ function intentKey(i: ActionIntent): string {
       return `ability:${i.abilityId}`;
     case "give":
       return `give:${i.itemId}:${i.toClientId}`;
+    case "use_item":
+      return `use_item:${i.itemId}:${i.useOnId}:${i.targetId ?? ""}`;
+    case "encounter":
+      return `encounter:${i.presenceId}:${i.choiceId}`;
+    case "board_open":
+      return "board_open";
+    case "board_join":
+      return "board_join";
+    case "board_place":
+      return `board_place:${i.clueId}`;
+    case "board_conclude":
+      return `board_conclude:${i.deductionId}`;
   }
+}
+
+type BoardPlacedClue = {
+  clueId: string;
+  title: string;
+  body: string;
+  source: string;
+  tags?: string[];
+  placedByClientId: string;
+  placedByName: string;
+  round: number;
+};
+
+type BoardSession = {
+  locationId: string;
+  active: boolean;
+  participantIds: Set<string>;
+  clues: BoardPlacedClue[];
+  log: { id: string; round: number; text: string }[];
+};
+
+type PresentedDeduction = {
+  deductionId: string;
+  byClientId: string;
+  byCharacterId: string | null;
+  locationId: string;
+  round: number;
+  title: string;
+  byName: string;
+};
+
+function defaultBlocks(kind?: StatusKind): ActorState["blocks"] | undefined {
+  if (kind === "dead" || kind === "unconscious") return ["move", "talk", "inspect", "ability"];
+  if (kind === "insane") return ["talk", "ability"];
+  if (kind === "wounded") return ["move"];
+  return undefined;
 }
 
 export class TurnEngine {
@@ -66,7 +135,6 @@ export class TurnEngine {
   private characters: ScenarioCharacter[];
   private loreBaseId?: string;
   private maxParty: number;
-  private phase: "lobby" | "planning" = "lobby";
   private round = 0;
   private seats: Seat[] = [];
   private flags: Record<string, boolean> = {};
@@ -95,6 +163,27 @@ export class TurnEngine {
   private sealedExits = new Map<string, number>();
   private hiddenSight = new Map<string, number>();
   private backgroundShift = new Map<string, number>();
+  private minParty = 1;
+  private endings: EndingRule[] = [];
+  private worldEvents: WorldEventRule[] = [];
+  private deductions: DeductionRule[] = [];
+  private counters: Record<string, number> = {};
+  private initialCounters: Record<string, number> = {};
+  private npcRuntime = new Map<string, RuntimeNpcState>();
+  private lockedExits = new Set<string>();
+  private lockedLocations = new Set<string>();
+  private firedWorldEventIds = new Set<string>();
+  private endingIds: string[] = [];
+  private endingByClient = new Map<string, EndingView>();
+  private pendingEncounter = new Map<string, EncounterView>();
+  private visitedOf = new Map<string, Set<string>>();
+  private disconnected = new Set<string>();
+  private skipped = new Set<string>();
+  private gameEnded = false;
+  private boards = new Map<string, BoardSession>();
+  private presentedDeductions: PresentedDeduction[] = [];
+  private revealedClueIds = new Set<string>();
+  private phase: "lobby" | "planning" | "ended" = "lobby";
 
   constructor(
     code: string,
@@ -107,6 +196,13 @@ export class TurnEngine {
     loreBaseId?: string,
     playersMax = MAX_PARTY,
     initialFlags: string[] = [],
+    extras?: {
+      playersMin?: number;
+      endings?: EndingRule[];
+      worldEvents?: WorldEventRule[];
+      initialCounters?: Record<string, number>;
+      deductions?: DeductionRule[];
+    },
   ) {
     this.code = code.toUpperCase();
     this.hostClientId = hostClientId;
@@ -118,6 +214,13 @@ export class TurnEngine {
     this.loreBaseId = loreBaseId;
     this.maxParty = playersMax;
     this.initialFlags = initialFlags;
+    this.minParty = extras?.playersMin ?? 1;
+    this.endings = extras?.endings ?? [];
+    this.worldEvents = extras?.worldEvents ?? [];
+    this.deductions = extras?.deductions ?? [];
+    this.initialCounters = { ...(extras?.initialCounters ?? {}) };
+    this.counters = { ...this.initialCounters };
+    this.npcRuntime = seedNpcRuntime(graph);
     this.seats.push({
       clientId: hostClientId,
       displayName: "Хост",
@@ -215,6 +318,8 @@ export class TurnEngine {
       return { ok: false as const, error: "Только хост" };
     const players = this.players();
     if (!players.length) return { ok: false as const, error: "Нужна роль" };
+    if (players.length < this.minParty)
+      return { ok: false as const, error: `Нужно минимум ${this.minParty} игроков` };
     if (!this.characters.length)
       return {
         ok: false as const,
@@ -240,10 +345,25 @@ export class TurnEngine {
       this.popupsOf.set(s.clientId, []);
       this.abilityCooldown.set(s.clientId, new Map());
       this.usedAbilities.set(s.clientId, new Set());
+      this.visitedOf.set(s.clientId, new Set([startFor]));
     }
     this.flags = {};
     this.worldClaimed.clear();
     for (const f of this.initialFlags) this.flags[f] = true;
+    this.counters = { ...this.initialCounters };
+    this.npcRuntime = seedNpcRuntime(this.graph);
+    this.lockedExits.clear();
+    this.lockedLocations.clear();
+    this.firedWorldEventIds.clear();
+    this.endingIds = [];
+    this.endingByClient.clear();
+    this.pendingEncounter.clear();
+    this.disconnected.clear();
+    this.skipped.clear();
+    this.gameEnded = false;
+    this.boards.clear();
+    this.presentedDeductions = [];
+    this.revealedClueIds.clear();
     this.firedTimelineRounds.clear();
     this.round = 1;
     for (const s of players) {
@@ -276,14 +396,38 @@ export class TurnEngine {
       if (loc) this.firePresences(s.clientId, loc, "enter");
       this.firePassives(s.clientId);
     }
+    this.afterStateChange();
     this.emit();
     return { ok: true as const };
   }
 
   submitIntent(clientId: string, intent: ActionIntent) {
+    if (this.phase === "ended" || this.gameEnded) return { ok: false as const, error: "Дело закрыто" };
     if (this.phase !== "planning") return { ok: false as const, error: "Нельзя" };
     const seat = this.seats.find((s) => s.clientId === clientId);
     if (!seat?.characterId) return { ok: false as const, error: "Нужна роль" };
+    if (this.isEliminated(clientId)) {
+      this.intents.set(clientId, { type: "wait" });
+      this.emit();
+      if (this.activePlayers().every((s) => this.intents.has(s.clientId))) this.resolveRound();
+      return { ok: true as const };
+    }
+    // Free / immediate actions (do not consume the round slot)
+    if (
+      intent.type === "board_open" ||
+      intent.type === "board_join" ||
+      intent.type === "board_place" ||
+      intent.type === "board_conclude" ||
+      intent.type === "use_item" ||
+      intent.type === "encounter" ||
+      intent.type === "give"
+    ) {
+      const r = this.resolveFreeAction(clientId, intent);
+      if (!r.ok) return r;
+      this.afterStateChange();
+      this.emit();
+      return { ok: true as const };
+    }
     const ok = this.actionsFor(clientId).some(
       (a) => intentKey(a.intent) === intentKey(intent),
     );
@@ -296,9 +440,31 @@ export class TurnEngine {
     }
     this.intents.set(clientId, intent);
     this.emit();
-    if (this.players().every((s) => this.intents.has(s.clientId)))
+    if (this.activePlayers().every((s) => this.intents.has(s.clientId)))
       this.resolveRound();
     return { ok: true as const };
+  }
+
+  markDisconnected(clientId: string, disconnected = true) {
+    if (disconnected) this.disconnected.add(clientId);
+    else this.disconnected.delete(clientId);
+    this.emit();
+  }
+
+  forcePass(hostId: string, targetId: string) {
+    if (hostId !== this.hostClientId) return { ok: false as const, error: "Только хост" };
+    if (this.phase !== "planning") return { ok: false as const, error: "Нельзя" };
+    if (!this.players().some((s) => s.clientId === targetId))
+      return { ok: false as const, error: "Нет игрока" };
+    this.intents.set(targetId, { type: "wait" });
+    this.skipped.add(targetId);
+    this.emit();
+    if (this.activePlayers().every((s) => this.intents.has(s.clientId))) this.resolveRound();
+    return { ok: true as const };
+  }
+
+  skipPlayer(hostId: string, targetId: string) {
+    return this.forcePass(hostId, targetId);
   }
 
   clearIntent(clientId: string) {
@@ -316,6 +482,7 @@ export class TurnEngine {
     if (!seat?.characterId) return { ok: false as const, error: "Нужна роль" };
     if (intent.type === "inspect") this.resolveInspect(clientId, intent.targetId);
     else this.resolveTalk(clientId, intent.npcId, intent.optionId);
+    this.afterStateChange();
     this.emit();
     return { ok: true as const };
   }
@@ -352,6 +519,7 @@ export class TurnEngine {
         ? `Рассказали всем здесь: ${memory.title}`
         : `Рассказали: ${memory.title}`,
     );
+    this.afterStateChange();
     this.emit();
     return { ok: true as const };
   }
@@ -386,7 +554,7 @@ export class TurnEngine {
     this.memoriesOf.set(clientId, [
       { ...memory, round: this.round },
       ...bag,
-    ].slice(0, 80));
+    ].slice(0, 200));
   }
 
   private resolveGive(clientId: string, itemId: string, toClientId: string) {
@@ -396,7 +564,9 @@ export class TurnEngine {
     const loc = this.locationOf.get(clientId);
     if (!loc || this.locationOf.get(toClientId) !== loc) return;
     this.itemsOf.set(clientId, bag.filter((i) => i.id !== itemId));
-    this.addItem(toClientId, item);
+    if (item.trackHeldRounds || item.onHeldRounds) delete this.counters[`item_held:${item.id}`];
+    // Trade resets carry streak for the new owner.
+    this.addItem(toClientId, { ...item, carriedRounds: 0, heldRoundsFired: [] });
     const to = this.seats.find((s) => s.clientId === toClientId);
     this.pushJournal(clientId, "Отдали", `${item.title} → ${to?.displayName ?? "игроку"}`);
     this.pushJournal(toClientId, "Получили", item.title);
@@ -407,7 +577,59 @@ export class TurnEngine {
   private addItem(clientId: string, item: InventoryItem) {
     const bag = this.itemsOf.get(clientId) ?? [];
     if (bag.some((i) => i.id === item.id)) return;
-    this.itemsOf.set(clientId, [...bag, item]);
+    const next: InventoryItem = {
+      ...item,
+      carriedRounds: 0,
+      heldRoundsFired: [],
+    };
+    this.itemsOf.set(clientId, [...bag, next]);
+    this.syncItemHeldCounter(clientId, next);
+  }
+
+  private syncItemHeldCounter(clientId: string, item: InventoryItem) {
+    if (item.trackHeldRounds || item.onHeldRounds) {
+      this.counters[`item_held:${item.id}`] = item.carriedRounds ?? 0;
+    }
+  }
+
+  private bumpItemHeldRounds() {
+    for (const s of this.players()) {
+      const bag = this.itemsOf.get(s.clientId) ?? [];
+      const next = bag.map((item) => {
+        const rounds = (item.carriedRounds ?? 0) + 1;
+        const updated: InventoryItem = { ...item, carriedRounds: rounds };
+        this.syncItemHeldCounter(s.clientId, updated);
+        if (item.onHeldRounds && rounds >= item.onHeldRounds.at) {
+          const fireId = `held:${item.id}:${item.onHeldRounds.at}`;
+          const fired = new Set(item.heldRoundsFired ?? []);
+          if (!(item.onHeldRounds.once === false ? false : fired.has(fireId))) {
+            fired.add(fireId);
+            updated.heldRoundsFired = [...fired];
+            const oh = item.onHeldRounds;
+            this.applyContentEffects(s.clientId, {
+              setFlags: oh.setFlags,
+              clearFlags: oh.clearFlags,
+              addCounters: oh.addCounters,
+              setCounters: oh.setCounters,
+              grantState: oh.grantState,
+              grantClue: oh.grantClue,
+              takeItemId: oh.takeItemId,
+            });
+            if (oh.title || oh.body) {
+              this.pushPopup(s.clientId, oh.title || item.title, oh.body || "", this.round);
+              this.addMemory(s.clientId, {
+                id: fireId,
+                title: oh.title || item.title,
+                body: oh.body || "",
+                source: item.title,
+              });
+            }
+          }
+        }
+        return updated;
+      });
+      this.itemsOf.set(s.clientId, next);
+    }
   }
 
   private addState(clientId: string, state: ActorState) {
@@ -466,7 +688,7 @@ export class TurnEngine {
   private pushJournal(clientId: string, title: string, body: string) {
     const list = this.journalOf.get(clientId) ?? [];
     list.unshift({ id: newId(), round: this.round, title, body });
-    this.journalOf.set(clientId, list.slice(0, 40));
+    this.journalOf.set(clientId, list.slice(0, 100));
   }
 
   private pushPopup(
@@ -475,7 +697,7 @@ export class TurnEngine {
     body: string,
     round: number,
     imageUrl?: string,
-    kind?: "talk",
+    kind?: "talk" | "ending" | "encounter",
   ) {
     const list = this.popupsOf.get(clientId) ?? [];
     list.push({ id: newId(), title, body, round, imageUrl, kind });
@@ -483,23 +705,45 @@ export class TurnEngine {
   }
 
   private fireTimelineForRound(round: number) {
-    if (this.firedTimelineRounds.has(round)) return;
-    const rules = this.timeline.filter((r) => r.atRound === round);
+    const alreadyFixed = this.firedTimelineRounds.has(round);
+    const rules = this.timeline.filter((r) => {
+      if (r.whenReady) return false;
+      if (r.atRoundFromCounter) {
+        const target = this.counters[r.atRoundFromCounter];
+        if (target == null) return false;
+        return round === Number(target);
+      }
+      if (alreadyFixed) return false;
+      return r.atRound === round;
+    });
     if (!rules.length) return;
-    this.firedTimelineRounds.add(round);
+    if (rules.some((r) => !r.atRoundFromCounter)) this.firedTimelineRounds.add(round);
 
     for (const rule of rules) {
-      if (!gateOpen(rule, this.flags)) continue;
+      const ruleKey = rule.id ?? `tl:${rule.atRoundFromCounter ?? rule.atRound ?? "x"}:${rule.title}`;
+      if (rule.atRoundFromCounter && this.firedWorldEventIds.has(`tlc:${ruleKey}`)) continue;
+      if (!gateOpen(rule, this.flags, this.worldGateCtx())) continue;
       if (rule.requiresAbilityUsed && !this.flags[rule.requiresAbilityUsed]) {
         const abilityId = rule.requiresAbilityUsed.replace(/^ability_used:/, "");
         const someoneHolds = this.players().some((s) => this.openAbilities(s.clientId).has(abilityId));
         if (!someoneHolds) continue;
       }
+      if (rule.atRoundFromCounter) this.firedWorldEventIds.add(`tlc:${ruleKey}`);
 
       this.setFlags(rule.setFlags);
+      this.clearFlags(rule.clearFlags);
+      this.applyCounters(rule.addCounters, rule.setCounters);
       if (rule.unlockLocationId) {
         this.flags[`unlock_${rule.unlockLocationId}`] = true;
+        this.lockedLocations.delete(rule.unlockLocationId);
       }
+      if (rule.lockLocationId) this.lockedLocations.add(rule.lockLocationId);
+      this.applyContentEffects(null, {
+        moveNpcTo: rule.moveNpcTo,
+        setNpcVisible: rule.setNpcVisible,
+        setNpcDead: rule.setNpcDead,
+        setNpcAttitude: rule.setNpcAttitude,
+      });
 
       let targets = this.players();
       if (rule.scope === "same_location" && rule.scopeLocationId) {
@@ -513,6 +757,13 @@ export class TurnEngine {
       }
 
       for (const s of targets) {
+        this.applyContentEffects(s.clientId, {
+          grantClue: rule.grantClue,
+          grantItem: rule.grantItem,
+          grantState: rule.grantState,
+          takeItemId: rule.takeItemId,
+          movePlayerTo: rule.movePlayerTo,
+        });
         this.pushJournal(s.clientId, rule.title || `Ход ${round}`, rule.body || "");
         this.addMemory(s.clientId, {
           id: `tl:${rule.atRound}:${rule.title}`,
@@ -539,7 +790,7 @@ export class TurnEngine {
 
   private resolveRound() {
     const players = this.players();
-    for (const s of players) {
+    for (const s of this.activePlayers()) {
       const intent = this.intents.get(s.clientId);
       if (intent?.type !== "move") continue;
       const bound = this.blocked(s.clientId, "move");
@@ -557,6 +808,9 @@ export class TurnEngine {
         !this.isLocationLocked(intent.toLocationId)
       ) {
         this.locationOf.set(s.clientId, intent.toLocationId);
+        const vis = this.visitedOf.get(s.clientId) ?? new Set();
+        vis.add(intent.toLocationId);
+        this.visitedOf.set(s.clientId, vis);
         const name = locationName(this.graph, intent.toLocationId);
         this.pushJournal(s.clientId, "Перемещение", name);
         this.lastResultOf.set(s.clientId, `Вы в локации: ${name}`);
@@ -564,7 +818,7 @@ export class TurnEngine {
         this.fireReactions(s.clientId, "enter");
       }
     }
-    for (const s of players) {
+    for (const s of this.activePlayers()) {
       const intent = this.intents.get(s.clientId);
       if (!intent || intent.type === "move") continue;
       if (intent.type === "wait") {
@@ -598,18 +852,661 @@ export class TurnEngine {
       }
     }
     this.lastPublicEvent = `Раунд ${closed} закрыт.`;
+    this.skipped.clear();
+    this.bumpItemHeldRounds();
     this.fireTimelineForRound(this.round);
     for (const s of this.players()) {
+      if (this.isEliminated(s.clientId)) continue;
       const loc = this.locationOf.get(s.clientId);
       if (loc) this.firePresences(s.clientId, loc, "round");
       this.firePassives(s.clientId);
     }
+    this.afterStateChange();
     this.narrateEnding();
     this.emit();
   }
 
+
+  private isEliminated(clientId: string): boolean {
+    return (this.statesOf.get(clientId) ?? []).some(
+      (s) => s.kind === "dead" || s.kind === "unconscious",
+    );
+  }
+
+  private activePlayers() {
+    return this.players().filter((s) => !this.isEliminated(s.clientId));
+  }
+
+  private aliveCount() {
+    return this.players().filter((s) => !this.isEliminated(s.clientId)).length;
+  }
+
+  private gateCtx(clientId: string): Omit<GateContext, "flags"> {
+    const seat = this.seats.find((s) => s.clientId === clientId);
+    const ch = seat?.characterId ? this.charById(seat.characterId) : null;
+    const itemHeldRounds: Record<string, number> = {};
+    for (const it of this.itemsOf.get(clientId) ?? []) {
+      itemHeldRounds[it.id] = it.carriedRounds ?? 0;
+    }
+    return {
+      counters: this.counters,
+      round: this.round,
+      itemIds: new Set((this.itemsOf.get(clientId) ?? []).map((i) => i.id)),
+      itemHeldRounds,
+      characterId: seat?.characterId ?? null,
+      pathwayId: ch?.lore?.pathwayId ?? null,
+      sequenceRank: ch?.lore?.sequenceRank ?? null,
+      stateIds: this.stateIds(clientId),
+      playerLocations: this.players().map((s) => this.locationOf.get(s.clientId) ?? ""),
+      aliveCount: this.aliveCount(),
+    };
+  }
+
+  private worldGateCtx(): Omit<GateContext, "flags"> {
+    return {
+      counters: this.counters,
+      round: this.round,
+      playerLocations: this.players().map((s) => this.locationOf.get(s.clientId) ?? ""),
+      aliveCount: this.aliveCount(),
+    };
+  }
+
+  private clearFlags(list?: string[]) {
+    if (!list) return;
+    for (const f of list) delete this.flags[f];
+  }
+
+  private applyCounters(
+    add?: { id: string; by: number }[],
+    set?: { id: string; value: number }[],
+  ) {
+    if (add) for (const c of add) this.counters[c.id] = (this.counters[c.id] ?? 0) + c.by;
+    if (set) for (const c of set) this.counters[c.id] = c.value;
+  }
+
+  private applyContentEffects(clientId: string | null, fx?: ContentEffects) {
+    if (!fx) return;
+    this.setFlags(fx.setFlags);
+    this.clearFlags(fx.clearFlags);
+    this.applyCounters(fx.addCounters, fx.setCounters);
+    if (clientId && fx.grantClue) this.addClue(clientId, fx.grantClue);
+    if (clientId && fx.grantItem) this.addItem(clientId, fx.grantItem);
+    if (clientId && fx.takeItemId) {
+      const bag = this.itemsOf.get(clientId) ?? [];
+      this.itemsOf.set(clientId, bag.filter((i) => i.id !== fx.takeItemId));
+    }
+    if (clientId && fx.grantState) {
+      const blocks = fx.grantState.blocks ?? defaultBlocks(fx.grantState.kind);
+      this.addState(clientId, { ...fx.grantState, kind: fx.grantState.kind ?? "mark", blocks });
+    }
+    if (clientId && fx.clearStateId) this.clearStatus(clientId, fx.clearStateId);
+    if (fx.unlockLocationId) {
+      this.flags[`unlock_${fx.unlockLocationId}`] = true;
+      this.lockedLocations.delete(fx.unlockLocationId);
+    }
+    if (fx.lockLocationId) this.lockedLocations.add(fx.lockLocationId);
+    if (fx.lockExit) this.lockedExits.add(`${fx.lockExit.from}->${fx.lockExit.to}`);
+    if (fx.unlockExit) this.lockedExits.delete(`${fx.unlockExit.from}->${fx.unlockExit.to}`);
+    if (fx.moveNpcTo) {
+      const key = fx.moveNpcTo.npcId;
+      const rt = this.npcRuntime.get(key) ?? this.npcRuntime.get(key.replace(/^npc_/, "")) ;
+      const hit = [...this.npcRuntime.entries()].find(([k, v]) => k === key || k === fx.moveNpcTo!.npcId || key.includes(k));
+      const entry = this.npcRuntime.get(fx.moveNpcTo.npcId)
+        ?? [...this.npcRuntime.entries()].find(([k]) => k === fx.moveNpcTo!.npcId || fx.moveNpcTo!.npcId.endsWith(k) || k.endsWith(fx.moveNpcTo!.npcId.replace(/^npc_/, "")))?.[1];
+      // Resolve by npcKey or id
+      for (const [k, st] of this.npcRuntime) {
+        if (k === fx.moveNpcTo.npcId || fx.moveNpcTo.npcId === k || fx.moveNpcTo.npcId.endsWith(k)) {
+          st.locationId = fx.moveNpcTo.locationId;
+        }
+      }
+      // Also try matching GraphNpc ids
+      for (const loc of Object.values(this.graph.locations)) {
+        for (const n of loc.npcs ?? []) {
+          if (n.id === fx.moveNpcTo.npcId || n.npcKey === fx.moveNpcTo.npcId) {
+            const st = this.npcRuntime.get(n.npcKey || n.id);
+            if (st) st.locationId = fx.moveNpcTo.locationId;
+          }
+        }
+      }
+    }
+    if (fx.setNpcVisible) {
+      for (const loc of Object.values(this.graph.locations)) {
+        for (const n of loc.npcs ?? []) {
+          if (n.id === fx.setNpcVisible.npcId || n.npcKey === fx.setNpcVisible.npcId) {
+            const st = this.npcRuntime.get(n.npcKey || n.id);
+            if (st) st.visible = fx.setNpcVisible.visible;
+          }
+        }
+      }
+    }
+    if (fx.setNpcDead) {
+      for (const loc of Object.values(this.graph.locations)) {
+        for (const n of loc.npcs ?? []) {
+          if (n.id === fx.setNpcDead.npcId || n.npcKey === fx.setNpcDead.npcId) {
+            const st = this.npcRuntime.get(n.npcKey || n.id);
+            if (st) {
+              st.dead = fx.setNpcDead.dead !== false;
+              if (st.dead) st.visible = false;
+            }
+          }
+        }
+      }
+    }
+    if (fx.setNpcMissing) {
+      for (const loc of Object.values(this.graph.locations)) {
+        for (const n of loc.npcs ?? []) {
+          if (n.id === fx.setNpcMissing.npcId || n.npcKey === fx.setNpcMissing.npcId) {
+            const st = this.npcRuntime.get(n.npcKey || n.id);
+            if (st) {
+              st.missing = fx.setNpcMissing.missing !== false;
+              if (st.missing) st.visible = false;
+            }
+          }
+        }
+      }
+    }
+    if (fx.setNpcAttitude) {
+      for (const loc of Object.values(this.graph.locations)) {
+        for (const n of loc.npcs ?? []) {
+          if (n.id === fx.setNpcAttitude.npcId || n.npcKey === fx.setNpcAttitude.npcId) {
+            const st = this.npcRuntime.get(n.npcKey || n.id);
+            if (st) st.attitude = fx.setNpcAttitude.attitude;
+          }
+        }
+      }
+    }
+    if (fx.setNpcState) {
+      for (const loc of Object.values(this.graph.locations)) {
+        for (const n of loc.npcs ?? []) {
+          if (n.id === fx.setNpcState.npcId || n.npcKey === fx.setNpcState.npcId) {
+            const st = this.npcRuntime.get(n.npcKey || n.id);
+            if (st) st.state[fx.setNpcState.key] = fx.setNpcState.value;
+          }
+        }
+      }
+    }
+    if (clientId && fx.movePlayerTo && this.graph.locations[fx.movePlayerTo]) {
+      this.locationOf.set(clientId, fx.movePlayerTo);
+      const vis = this.visitedOf.get(clientId) ?? new Set();
+      vis.add(fx.movePlayerTo);
+      this.visitedOf.set(clientId, vis);
+    }
+    if (fx.revealToOthers && clientId) {
+      const scope = fx.revealToOthers.scope ?? "same_location";
+      const loc = this.locationOf.get(clientId);
+      for (const s of this.players()) {
+        if (s.clientId === clientId) continue;
+        if (scope === "same_location" && this.locationOf.get(s.clientId) !== loc) continue;
+        this.pushPopup(s.clientId, fx.revealToOthers.title, fx.revealToOthers.body, this.round);
+      }
+    }
+  }
+
+  private endingWhenOpen(when: EndingWhen | undefined, clientId?: string): boolean {
+    if (!when) return true;
+    const ctx = clientId ? this.gateCtx(clientId) : this.worldGateCtx();
+    if (!gateOpen(when, this.flags, ctx)) return false;
+    if (when.presentedDeductions?.length) {
+      const have = new Set(this.presentedDeductions.map((p) => p.deductionId));
+      if (!when.presentedDeductions.every((id) => have.has(id))) return false;
+    }
+    if (when.presentedDeductionBySelf && clientId) {
+      if (!this.presentedDeductions.some(
+        (p) => p.deductionId === when.presentedDeductionBySelf && p.byClientId === clientId,
+      )) return false;
+    }
+    if (when.presentedDeductionBy) {
+      if (!this.presentedDeductions.some(
+        (p) =>
+          p.deductionId === when.presentedDeductionBy!.deductionId &&
+          p.byCharacterId === when.presentedDeductionBy!.characterId,
+      )) return false;
+    }
+    if (when.revealedClueIds?.length) {
+      if (!when.revealedClueIds.every((id) => this.revealedClueIds.has(id))) return false;
+    }
+    if (when.withheldClueIds?.length) {
+      if (!when.withheldClueIds.every((id) => !this.revealedClueIds.has(id))) return false;
+    }
+    if (when.endingId && !this.endingIds.includes(when.endingId)) return false;
+    if (when.heldItemId && clientId) {
+      if (!(this.itemsOf.get(clientId) ?? []).some((i) => i.id === when.heldItemId)) return false;
+    }
+    if (when.npcAttitude) {
+      let ok = false;
+      for (const loc of Object.values(this.graph.locations)) {
+        for (const n of loc.npcs ?? []) {
+          if (n.id === when.npcAttitude.npcId || n.npcKey === when.npcAttitude.npcId) {
+            const st = this.npcRuntime.get(n.npcKey || n.id);
+            if (st?.attitude === when.npcAttitude.attitude) ok = true;
+          }
+        }
+      }
+      if (!ok) return false;
+    }
+    return true;
+  }
+
+  private afterStateChange() {
+    this.fireWorldEvents();
+    this.evaluateEndings();
+  }
+
+  private fireWorldEvents() {
+    const rules: (WorldEventRule & { _tid?: string })[] = [
+      ...this.worldEvents.map((e) => ({ ...e, _tid: e.id })),
+      ...this.timeline
+        .filter((t) => t.whenReady)
+        .map((t, i) => ({
+          id: t.id ?? `tl_ready_${i}`,
+          _tid: t.id ?? `tl_ready_${i}`,
+          title: t.title,
+          body: t.body,
+          once: t.once !== false,
+          whenReady: true,
+          atRoundFromCounter: t.atRoundFromCounter,
+          scope: t.scope,
+          scopeLocationId: t.scopeLocationId,
+          setFlags: t.setFlags,
+          clearFlags: t.clearFlags,
+          addCounters: t.addCounters,
+          setCounters: t.setCounters,
+          grantClue: t.grantClue,
+          grantItem: t.grantItem,
+          grantState: t.grantState,
+          unlockLocationId: t.unlockLocationId,
+          lockLocationId: t.lockLocationId,
+          moveNpcTo: t.moveNpcTo,
+          setNpcVisible: t.setNpcVisible,
+          setNpcDead: t.setNpcDead,
+          setNpcAttitude: t.setNpcAttitude,
+          movePlayerTo: t.movePlayerTo,
+          takeItemId: t.takeItemId,
+          requiresAbilityId: t.requiresAbilityId,
+          requiresAbilityUsed: t.requiresAbilityUsed,
+          requiresFlag: t.requiresFlag,
+          requiresAnyFlags: t.requiresAnyFlags,
+          requiresAllFlags: t.requiresAllFlags,
+          hideIfFlag: t.hideIfFlag,
+          hideIfFlags: t.hideIfFlags,
+          requiresCounters: t.requiresCounters,
+          requiresItemId: t.requiresItemId,
+          requiresCharacterId: t.requiresCharacterId,
+          minRound: t.minRound,
+          maxRound: t.maxRound,
+        })),
+    ];
+    for (const rule of rules) {
+      const id = rule.id;
+      if (rule.once !== false && this.firedWorldEventIds.has(id)) continue;
+      if (rule.atRoundFromCounter != null) {
+        const deadline = this.counters[rule.atRoundFromCounter];
+        if (deadline == null || this.round < deadline) continue;
+      }
+      if (!gateOpen(rule, this.flags, this.worldGateCtx())) continue;
+      if (rule.requiresAbilityUsed && !this.flags[rule.requiresAbilityUsed]) {
+        const abilityId = rule.requiresAbilityUsed.replace(/^ability_used:/, "");
+        if (!this.players().some((s) => this.openAbilities(s.clientId).has(abilityId))) continue;
+      }
+      this.firedWorldEventIds.add(id);
+      let targets = this.players();
+      if (rule.scope === "same_location" && rule.scopeLocationId) {
+        targets = targets.filter((s) => this.locationOf.get(s.clientId) === rule.scopeLocationId);
+      }
+      this.applyContentEffects(null, rule);
+      for (const s of targets) {
+        this.applyContentEffects(s.clientId, {
+          grantClue: rule.grantClue,
+          grantItem: rule.grantItem,
+          grantState: rule.grantState,
+          takeItemId: rule.takeItemId,
+          movePlayerTo: rule.movePlayerTo,
+        });
+        this.pushJournal(s.clientId, rule.title, rule.body || "");
+        this.addMemory(s.clientId, {
+          id: `we:${id}`,
+          title: rule.title,
+          body: rule.body || "",
+          source: "Событие",
+        });
+        this.pushPopup(s.clientId, rule.title, rule.body || "", this.round);
+      }
+      if (rule.scope === "all") this.lastPublicEvent = rule.title;
+    }
+  }
+
+  private evaluateEndings() {
+    if (!this.endings.length) return;
+    if (this.gameEnded) return;
+    const sorted = [...this.endings].sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0));
+    for (const ending of sorted) {
+      if (this.endingIds.includes(ending.id)) continue;
+      if (!this.endingWhenOpen(ending.when)) continue;
+      this.endingIds.push(ending.id);
+      this.setFlags(ending.setFlags);
+      this.clearFlags(ending.clearFlags);
+      if (ending.moveAllTo && this.graph.locations[ending.moveAllTo]) {
+        for (const s of this.players()) this.locationOf.set(s.clientId, ending.moveAllTo!);
+      }
+      for (const s of this.players()) {
+        let personal: EndingView["personal"] = null;
+        for (const pp of ending.perPlayer ?? []) {
+          if (pp.characterId && pp.characterId !== s.characterId) continue;
+          if (!this.endingWhenOpen(pp.when, s.clientId)) continue;
+          personal = { title: pp.title, body: pp.body };
+          break;
+        }
+        const ch = s.characterId ? this.charById(s.characterId) : null;
+        if (!personal && ch?.secretObjective) {
+          const obj = ch.secretObjective;
+          const ok = this.endingWhenOpen(obj.when, s.clientId);
+          if (ok && (obj.successTitle || obj.successBody)) {
+            personal = {
+              title: obj.successTitle ?? obj.title,
+              body: obj.successBody ?? obj.body,
+            };
+          } else if (!ok && (obj.failTitle || obj.failBody)) {
+            personal = {
+              title: obj.failTitle ?? obj.title,
+              body: obj.failBody ?? obj.body,
+            };
+          }
+        }
+        const view: EndingView = {
+          id: ending.id,
+          title: ending.title,
+          body: ending.body,
+          personal,
+          stopGame: ending.stopGame,
+        };
+        this.endingByClient.set(s.clientId, view);
+        this.pushPopup(s.clientId, ending.title, ending.body, this.round, undefined, "ending");
+        this.addMemory(s.clientId, {
+          id: `ending:${ending.id}`,
+          title: ending.title,
+          body: ending.body,
+          source: "Финал",
+        });
+        if (personal) {
+          this.addMemory(s.clientId, {
+            id: `ending:${ending.id}:personal`,
+            title: personal.title,
+            body: personal.body,
+            source: "Личный исход",
+          });
+        }
+      }
+      if (ending.stopGame) {
+        this.gameEnded = true;
+        this.phase = "ended";
+      }
+      break;
+    }
+  }
+
+  private resolveFreeAction(
+    clientId: string,
+    intent: Extract<
+      ActionIntent,
+      | { type: "board_open" }
+      | { type: "board_join" }
+      | { type: "board_place" }
+      | { type: "board_conclude" }
+      | { type: "use_item" }
+      | { type: "encounter" }
+      | { type: "give" }
+    >,
+  ) {
+    if (intent.type === "board_open") return this.openBoard(clientId);
+    if (intent.type === "board_join") return this.joinBoard(clientId);
+    if (intent.type === "board_place") return this.placeClueOnBoard(clientId, intent.clueId);
+    if (intent.type === "board_conclude") return this.presentDeduction(clientId, intent.deductionId);
+    if (intent.type === "use_item") return this.resolveUseItem(clientId, intent.itemId, intent.useOnId, intent.targetId);
+    if (intent.type === "encounter") return this.resolveEncounterChoice(clientId, intent.presenceId, intent.choiceId);
+    if (intent.type === "give") {
+      const loc = this.locationOf.get(clientId);
+      if (!loc || this.locationOf.get(intent.toClientId) !== loc)
+        return { ok: false as const, error: "Не в одной локации" };
+      if (!(this.itemsOf.get(clientId) ?? []).some((i) => i.id === intent.itemId))
+        return { ok: false as const, error: "Нет предмета" };
+      this.resolveGive(clientId, intent.itemId, intent.toClientId);
+      return { ok: true as const };
+    }
+    return { ok: false as const, error: "Нельзя" };
+  }
+
+  openBoard(clientId: string) {
+    const loc = this.locationOf.get(clientId);
+    if (!loc) return { ok: false as const, error: "Вы нигде" };
+    let board = this.boards.get(loc);
+    if (!board) {
+      board = { locationId: loc, active: true, participantIds: new Set(), clues: [], log: [] };
+      this.boards.set(loc, board);
+    }
+    this.pruneBoardParticipants(board);
+    board.active = true;
+    board.participantIds.add(clientId);
+    const name = this.seats.find((s) => s.clientId === clientId)?.displayName ?? "Игрок";
+    board.log.unshift({ id: newId(), round: this.round, text: `${name} открыл доску.` });
+    this.lastResultOf.set(clientId, "Доска открыта.");
+    return { ok: true as const };
+  }
+
+  joinBoard(clientId: string) {
+    const loc = this.locationOf.get(clientId);
+    if (!loc) return { ok: false as const, error: "Вы нигде" };
+    const board = this.boards.get(loc);
+    if (!board?.active) return { ok: false as const, error: "Нет активной доски" };
+    if (board.locationId !== loc) return { ok: false as const, error: "Доска в другой локации" };
+    this.pruneBoardParticipants(board);
+    board.participantIds.add(clientId);
+    const name = this.seats.find((s) => s.clientId === clientId)?.displayName ?? "Игрок";
+    board.log.unshift({ id: newId(), round: this.round, text: `${name} присоединился.` });
+    // Learn existing board clues permanently
+    for (const c of board.clues) {
+      this.addClue(clientId, {
+        id: c.clueId,
+        title: c.title,
+        body: c.body,
+        source: c.source,
+        tags: c.tags,
+      });
+    }
+    this.lastResultOf.set(clientId, "Вы за доской.");
+    return { ok: true as const };
+  }
+
+  placeClueOnBoard(clientId: string, clueId: string) {
+    const loc = this.locationOf.get(clientId);
+    if (!loc) return { ok: false as const, error: "Вы нигде" };
+    const board = this.boards.get(loc);
+    if (!board?.active) return { ok: false as const, error: "Нет доски" };
+    this.pruneBoardParticipants(board);
+    if (!board.participantIds.has(clientId)) return { ok: false as const, error: "Сначала присоединитесь" };
+    const clue = (this.cluesOf.get(clientId) ?? []).find((c) => c.id === clueId);
+    if (!clue) return { ok: false as const, error: "Нет улики" };
+    if (board.clues.some((c) => c.clueId === clueId)) return { ok: false as const, error: "Уже на доске" };
+    const name = this.seats.find((s) => s.clientId === clientId)?.displayName ?? "Игрок";
+    board.clues.push({
+      clueId: clue.id,
+      title: clue.title,
+      body: clue.body,
+      source: clue.source,
+      tags: clue.tags,
+      placedByClientId: clientId,
+      placedByName: name,
+      round: this.round,
+    });
+    this.revealedClueIds.add(clue.id);
+    for (const pid of board.participantIds) {
+      this.addClue(pid, clue);
+    }
+    board.log.unshift({
+      id: newId(),
+      round: this.round,
+      text: `${name} выложил «${clue.title}».`,
+    });
+    this.lastResultOf.set(clientId, `На доске: ${clue.title}`);
+    return { ok: true as const };
+  }
+
+  presentDeduction(clientId: string, deductionId: string) {
+    const loc = this.locationOf.get(clientId);
+    if (!loc) return { ok: false as const, error: "Вы нигде" };
+    const board = this.boards.get(loc);
+    if (!board?.active) return { ok: false as const, error: "Нет доски" };
+    this.pruneBoardParticipants(board);
+    if (!board.participantIds.has(clientId)) return { ok: false as const, error: "Сначала присоединитесь" };
+    const ded = this.deductions.find((d) => d.id === deductionId);
+    if (!ded) return { ok: false as const, error: "Нет вывода" };
+    if (ded.locationId && ded.locationId !== loc) return { ok: false as const, error: "Не здесь" };
+    if (!gateOpen(ded, this.flags, this.gateCtx(clientId)))
+      return { ok: false as const, error: "Условия не выполнены" };
+    const onBoard = new Set(board.clues.map((c) => c.clueId));
+    if (ded.requiresClueIds?.length && !ded.requiresClueIds.every((id) => onBoard.has(id)))
+      return { ok: false as const, error: "Не хватает улик" };
+    if (ded.requiresAnyClueIds?.length) {
+      const n = ded.requiresAnyClueIds.filter((id) => onBoard.has(id)).length;
+      const need = ded.requiresClueCount ?? 1;
+      if (n < need) return { ok: false as const, error: "Не хватает улик" };
+    }
+    const refuted = Boolean(
+      ded.refutedByClueIds?.length && ded.refutedByClueIds.some((id) => onBoard.has(id)),
+    );
+    if (refuted && !ded.refutationResult) {
+      return { ok: false as const, error: "Вывод опровергнут уликами на доске" };
+    }
+    const seat = this.seats.find((s) => s.clientId === clientId);
+    const name = seat?.displayName ?? "Игрок";
+    this.presentedDeductions.push({
+      deductionId: ded.id,
+      byClientId: clientId,
+      byCharacterId: seat?.characterId ?? null,
+      locationId: loc,
+      round: this.round,
+      title: ded.title,
+      byName: name,
+    });
+    const resultText = refuted ? (ded.refutationResult as string) : ded.result;
+    if (refuted) {
+      this.applyContentEffects(clientId, ded.refutationEffects);
+    } else {
+      this.applyContentEffects(clientId, ded);
+      if (ded.unlockLocationId) {
+        this.flags[`unlock_${ded.unlockLocationId}`] = true;
+        this.lockedLocations.delete(ded.unlockLocationId);
+      }
+    }
+    board.log.unshift({
+      id: newId(),
+      round: this.round,
+      text: `${name} предложил вывод «${ded.title}».`,
+    });
+    for (const pid of board.participantIds) {
+      // Only same-location participants receive the conclusion
+      if (this.locationOf.get(pid) !== loc) continue;
+      this.pushPopup(pid, ded.title, resultText, this.round);
+      this.addMemory(pid, {
+        id: `deduction:${ded.id}:${this.round}`,
+        title: ded.title,
+        body: resultText,
+        source: name,
+      });
+      if (!refuted && ded.grantClue) this.addClue(pid, ded.grantClue);
+      if (refuted && ded.refutationEffects?.grantClue) this.addClue(pid, ded.refutationEffects.grantClue);
+    }
+    this.lastResultOf.set(clientId, resultText);
+    // truth never shown
+    return { ok: true as const };
+  }
+
+  /** Drop participants who left the board location — sessions are same-room only. */
+  private pruneBoardParticipants(board: BoardSession) {
+    for (const pid of [...board.participantIds]) {
+      if (this.locationOf.get(pid) !== board.locationId) board.participantIds.delete(pid);
+    }
+  }
+
+  private resolveUseItem(clientId: string, itemId: string, useOnId: string, targetId?: string) {
+    const item = (this.itemsOf.get(clientId) ?? []).find((i) => i.id === itemId);
+    if (!item) return { ok: false as const, error: "Нет предмета" };
+    const use = item.useOn?.find((u) => u.id === useOnId);
+    if (!use) return { ok: false as const, error: "Нельзя так" };
+    if (!gateOpen(use, this.flags, this.gateCtx(clientId)))
+      return { ok: false as const, error: "Условия не выполнены" };
+    const loc = this.locationOf.get(clientId);
+    if (use.targetKind === "location") {
+      const tid = use.targetId ?? targetId ?? loc;
+      if (tid !== (use.targetId ?? tid)) return { ok: false as const, error: "Не та локация" };
+      if (use.targetId && use.targetId !== loc && use.targetId !== tid)
+        return { ok: false as const, error: "Не та локация" };
+    }
+    this.applyContentEffects(clientId, {
+      setFlags: use.setFlags,
+      clearFlags: use.clearFlags,
+      addCounters: use.addCounters,
+      setCounters: use.setCounters,
+      grantClue: use.grantClue,
+      grantState: use.grantState,
+      unlockLocationId: use.unlockLocationId,
+    });
+    if (use.consume || item.consumable) {
+      this.itemsOf.set(
+        clientId,
+        (this.itemsOf.get(clientId) ?? []).filter((i) => i.id !== itemId),
+      );
+    }
+    this.pushPopup(clientId, use.outcomeTitle, use.outcomeBody, this.round);
+    this.addMemory(clientId, {
+      id: `use:${itemId}:${useOnId}`,
+      title: use.outcomeTitle,
+      body: use.outcomeBody,
+      source: item.title,
+    });
+    this.lastResultOf.set(clientId, use.outcomeBody);
+    return { ok: true as const };
+  }
+
+  private resolveEncounterChoice(clientId: string, presenceId: string, choiceId: string) {
+    const pending = this.pendingEncounter.get(clientId);
+    if (!pending || pending.presenceId !== presenceId)
+      return { ok: false as const, error: "Нет встречи" };
+    const loc = this.locationOf.get(clientId);
+    const presence = loc
+      ? (this.graph.locations[loc]?.presences ?? []).find((p) => p.id === presenceId)
+      : undefined;
+    const choice = presence?.choices?.find((c) => c.id === choiceId);
+    if (!choice) return { ok: false as const, error: "Нет выбора" };
+    if (!gateOpen(choice, this.flags, this.gateCtx(clientId)))
+      return { ok: false as const, error: "Нельзя" };
+    if (choice.requiresItemId) {
+      if (!(this.itemsOf.get(clientId) ?? []).some((i) => i.id === choice.requiresItemId))
+        return { ok: false as const, error: "Нужен предмет" };
+    }
+    this.applyContentEffects(clientId, choice);
+    if (choice.consumeItem && choice.requiresItemId) {
+      this.itemsOf.set(
+        clientId,
+        (this.itemsOf.get(clientId) ?? []).filter((i) => i.id !== choice.requiresItemId),
+      );
+    }
+    this.pendingEncounter.delete(clientId);
+    this.pushPopup(clientId, presence?.title ?? "Встреча", choice.reply, this.round);
+    this.addMemory(clientId, {
+      id: `enc:${presenceId}:${choiceId}`,
+      title: presence?.title ?? "Встреча",
+      body: choice.reply,
+      source: "Встреча",
+    });
+    this.lastResultOf.set(clientId, choice.reply);
+    return { ok: true as const };
+  }
+
+
   /** Не объявляет исход. Описывает, чем ночь кончилась, один раз. */
   private narrateEnding() {
+    if (this.endings.length > 0) return;
+    if (this.projectId !== "cadmon") return;
     if (this.endingSent) return;
     const party = this.players();
     if (!party.length) return;
@@ -860,6 +1757,7 @@ export class TurnEngine {
     const loc = this.locationOf.get(clientId);
     if (!loc) return;
     const seen = this.inspected.get(clientId) ?? new Set();
+    const ctx = this.gateCtx(clientId);
     const t = availableInspect(
       this.graph,
       loc,
@@ -870,6 +1768,7 @@ export class TurnEngine {
       this.openAbilities(clientId),
       new Set((this.memoriesOf.get(clientId) ?? []).map((m) => m.id)),
       this.seesHidden(clientId),
+      ctx,
     ).find((x) => x.id === targetId);
     if (!t) {
       this.lastResultOf.set(clientId, "Уже не на что смотреть.");
@@ -880,38 +1779,56 @@ export class TurnEngine {
     seen.add(t.id);
     this.inspected.set(clientId, seen);
     this.setFlags(t.setFlags);
+    this.clearFlags(t.clearFlags);
+    this.applyCounters(t.addCounters, t.setCounters);
+    const result = resolveInspectResult(t, this.flags, ctx);
     this.addMemory(clientId, {
       id: t.clue?.id ?? t.id,
       title: t.clue?.title ?? t.label,
-      body: t.result,
+      body: result,
       imageUrl: t.image,
       source: t.clue?.source ?? t.label,
     });
     if (t.clue) this.addClue(clientId, t.clue);
-    if (t.item) this.addItem(clientId, t.item);
+    if (t.item) this.addItem(clientId, {
+      ...t.item,
+      inspectText: t.item.inspectText,
+      consumable: t.item.consumable,
+      trackHeldRounds: t.item.trackHeldRounds,
+      onHeldRounds: t.item.onHeldRounds,
+      useOn: t.item.useOn,
+    });
     if (t.grantState) this.addState(clientId, {
       ...t.grantState,
       kind: t.grantState.kind ?? "mark",
+      blocks: t.grantState.blocks ?? defaultBlocks(t.grantState.kind),
     });
-    this.pushJournal(clientId, t.label, t.result);
-    this.lastResultOf.set(clientId, t.result);
-    this.pushPopup(clientId, t.clue?.title ?? t.label, t.result, this.round, t.image ?? t.item?.imageUrl);
+    this.pushJournal(clientId, t.label, result);
+    this.lastResultOf.set(clientId, result);
+    this.pushPopup(clientId, t.clue?.title ?? t.label, result, this.round, t.image ?? t.item?.imageUrl);
     this.fireReactions(clientId, "inspect");
   }
 
   private resolveTalk(clientId: string, npcId: string, optionId: string) {
     const loc = this.locationOf.get(clientId);
     if (!loc) return;
-    const npc = availableNpcs(this.graph, loc, this.flags).find((n) => n.id === npcId);
-    if (!npc) return;
+    const ctx = this.gateCtx(clientId);
+    const raw = availableNpcs(
+      this.graph, loc, this.flags, this.openAbilities(clientId), this.npcRuntime, ctx,
+    ).find((n) => n.id === npcId);
+    if (!raw) return;
+    const key = raw.npcKey || raw.id;
+    const attitude = this.npcRuntime.get(key)?.attitude;
+    const npc = resolveNpcView(raw, attitude);
     const used = this.talkUsed.get(clientId) ?? new Set();
-    const opt = availableTalkOptions(npc, this.flags, used, this.oathedNpcs.has(npcId)).find(
+    const opt = availableTalkOptions(npc, this.flags, used, this.oathedNpcs.has(npcId), ctx).find(
       (o) => o.id === optionId,
     );
     if (!opt) return;
     used.add(`${npc.id}:${opt.id}`);
     this.talkUsed.set(clientId, used);
     this.setFlags(opt.setFlags);
+    this.applyContentEffects(clientId, opt);
     this.addMemory(clientId, {
       id: `${npc.id}:${opt.id}`,
       title: `${npc.name}: ${opt.label}`,
@@ -930,6 +1847,7 @@ export class TurnEngine {
     }
     this.pushJournal(clientId, `${npc.name}: ${opt.label}`, opt.reply);
     this.lastResultOf.set(clientId, opt.reply);
+    this.pushPopup(clientId, npc.name, opt.reply, this.round, npc.portraitUrl, "talk");
     if (opt.usesAbilityId) this.resolveAbility(clientId, opt.usesAbilityId, undefined, true);
     this.fireReactions(clientId, "talk");
   }
@@ -1010,13 +1928,31 @@ export class TurnEngine {
     const list = this.graph.locations[locationId]?.presences ?? [];
     const open = this.openAbilities(clientId);
     const seen = this.firedPresence.get(clientId) ?? new Set();
+    const ctx = this.gateCtx(clientId);
     for (const p of list) {
-      if (p.trigger !== trigger) continue;
-      if (!gateOpen(p, this.flags)) continue;
+      const trig = p.trigger === "choice" ? "enter" : p.trigger;
+      if (trig !== trigger && !(p.trigger === "choice" && trigger === "enter")) continue;
+      if (p.trigger === "choice" && trigger !== "enter") continue;
+      if (!gateOpen(p, this.flags, ctx)) continue;
       if (p.requiresAbilityId && !open.has(p.requiresAbilityId)) continue;
       if (p.once !== false && seen.has(p.id)) continue;
+      if (p.choices?.length || p.trigger === "choice") {
+        seen.add(p.id);
+        this.pendingEncounter.set(clientId, {
+          presenceId: p.id,
+          title: p.title,
+          body: p.body,
+          choices: p.choices?.filter((c) => gateOpen(c, this.flags, ctx)).map((c) => ({
+            id: c.id,
+            label: c.label,
+          })) ?? [],
+        });
+        this.pushPopup(clientId, p.title, p.body, this.round, undefined, "encounter");
+        continue;
+      }
       seen.add(p.id);
       this.setFlags(p.setFlags);
+      this.applyContentEffects(clientId, p);
       this.pushPopup(clientId, p.title, p.body, this.round);
       this.pushJournal(clientId, p.title, p.body);
       this.addMemory(clientId, {
@@ -1051,16 +1987,31 @@ export class TurnEngine {
   }
 
   private actionsFor(clientId: string): ActionOption[] {
-    if (this.phase !== "planning") return [];
+    if (this.phase !== "planning" || this.gameEnded) return [];
     const seat = this.seats.find((s) => s.clientId === clientId);
     if (!seat?.characterId) return [];
+    if (this.isEliminated(clientId)) {
+      return [{ id: "wait", intent: { type: "wait" }, label: "Ничего не делать" }];
+    }
     const loc = this.locationOf.get(clientId);
     if (!loc) return [];
+    const ctx = this.gateCtx(clientId);
     const opts: ActionOption[] = [
       { id: "wait", intent: { type: "wait" }, label: "Ничего не делать" },
     ];
-    for (const e of availableExits(this.graph, loc, this.flags)) {
+    const pending = this.pendingEncounter.get(clientId);
+    if (pending) {
+      for (const c of pending.choices) {
+        opts.push({
+          id: `encounter:${pending.presenceId}:${c.id}`,
+          intent: { type: "encounter" as const, presenceId: pending.presenceId, choiceId: c.id },
+          label: `Встреча: ${c.label}`,
+        });
+      }
+    }
+    for (const e of availableExits(this.graph, loc, this.flags, ctx)) {
       if (this.isLocationLocked(e.to)) continue;
+      if (this.lockedExits.has(`${loc}->${e.to}`)) continue;
       const sealedUntil = this.sealedExits.get(loc);
       if (sealedUntil != null && sealedUntil >= this.round) continue;
       opts.push({
@@ -1082,6 +2033,7 @@ export class TurnEngine {
       open,
       new Set((this.memoriesOf.get(clientId) ?? []).map((m) => m.id)),
       this.seesHidden(clientId),
+      ctx,
     )) {
       opts.push({
         id: `inspect:${t.id}`,
@@ -1090,12 +2042,14 @@ export class TurnEngine {
       });
     }
     const used = this.talkUsed.get(clientId) ?? new Set();
-    for (const npc of availableNpcs(this.graph, loc, this.flags, open)) {
-      for (const o of availableTalkOptions(npc, this.flags, used, this.oathedNpcs.has(npc.id))) {
+    for (const npc of availableNpcs(this.graph, loc, this.flags, open, this.npcRuntime, ctx)) {
+      const key = npc.npcKey || npc.id;
+      const view = resolveNpcView(npc, this.npcRuntime.get(key)?.attitude);
+      for (const o of availableTalkOptions(view, this.flags, used, this.oathedNpcs.has(npc.id), ctx)) {
         opts.push({
           id: `talk:${npc.id}:${o.id}`,
           intent: { type: "talk", npcId: npc.id, optionId: o.id },
-          label: `${npc.name}: ${o.label}`,
+          label: `${view.name}: ${o.label}`,
         });
       }
     }
@@ -1160,13 +2114,25 @@ export class TurnEngine {
           label: `Отдать: ${item.title}`,
         });
       }
+      for (const use of item.useOn ?? []) {
+        if (!gateOpen(use, this.flags, ctx)) continue;
+        const targetId = use.targetId ?? (use.targetKind === "location" ? loc : undefined);
+        opts.push({
+          id: `use_item:${item.id}:${use.id}:${targetId ?? ""}`,
+          intent: { type: "use_item", itemId: item.id, useOnId: use.id, targetId },
+          label: `${item.title}: ${use.label}`,
+        });
+      }
     }
 
     return opts;
   }
 
   private isLocationLocked(locationId: string): boolean {
-    const gated = this.timeline.some((t) => t.unlockLocationId === locationId);
+    if (this.lockedLocations.has(locationId)) return true;
+    const gated = this.timeline.some((t) => t.unlockLocationId === locationId)
+      || this.worldEvents.some((t) => t.unlockLocationId === locationId)
+      || this.deductions.some((t) => t.unlockLocationId === locationId);
     if (!gated) return false;
     return !this.flags[`unlock_${locationId}`];
   }
@@ -1182,12 +2148,18 @@ export class TurnEngine {
   private partyView(): PartySeatView[] {
     return this.seats.map((s) => {
       const loc = this.locationOf.get(s.clientId);
+      const st = (this.statesOf.get(s.clientId) ?? []).find(
+        (x) => x.kind === "dead" || x.kind === "unconscious" || x.kind === "wounded" || x.kind === "insane",
+      );
       return {
         clientId: s.clientId,
         name: s.displayName,
         locationName: loc ? locationName(this.graph, loc) : null,
         ready: this.intents.has(s.clientId),
         playing: Boolean(s.characterId),
+        eliminated: this.isEliminated(s.clientId),
+        condition: st?.title ?? null,
+        disconnected: this.disconnected.has(s.clientId),
       };
     });
   }
@@ -1196,6 +2168,7 @@ export class TurnEngine {
     const seat = this.seats.find((s) => s.clientId === clientId);
     const loc = this.locationOf.get(clientId) ?? null;
     const players = this.players();
+    const active = this.activePlayers();
     const hereWith = players
       .filter(
         (s) => s.clientId !== clientId && this.locationOf.get(s.clientId) === loc,
@@ -1215,24 +2188,33 @@ export class TurnEngine {
           givenName: ch?.givenName,
         };
       });
+    const ctx = this.gateCtx(clientId);
     const hereNpcs = loc
-      ? availableNpcs(this.graph, loc, this.flags, this.openAbilities(clientId)).map((n) => ({
-          id: n.id,
-          name: n.name,
-          intro: n.intro,
-          portraitUrl: n.portraitUrl,
-        }))
+      ? availableNpcs(this.graph, loc, this.flags, this.openAbilities(clientId), this.npcRuntime, ctx).map((n) => {
+          const key = n.npcKey || n.id;
+          const view = resolveNpcView(n, this.npcRuntime.get(key)?.attitude);
+          return {
+            id: n.id,
+            name: view.name,
+            intro: view.intro,
+            portraitUrl: view.portraitUrl,
+          };
+        })
       : [];
+    const status: TurnSnapshot["status"] =
+      this.phase === "lobby" ? "lobby" : this.gameEnded || this.phase === "ended" ? "ended" : "playing";
+    const phase: TurnSnapshot["phase"] =
+      this.phase === "lobby" ? "lobby" : this.gameEnded || this.phase === "ended" ? "ended" : "planning";
     return {
       code: this.code,
       projectId: this.projectId,
       projectTitle: this.projectTitle,
       isHost: clientId === this.hostClientId,
-      status: this.phase === "lobby" ? "lobby" : "playing",
-      phase: this.phase,
+      status,
+      phase,
       round: this.round,
       seats: this.seats.map((s) => ({ ...s })),
-      characterOptions: this.characterOptions(),
+      characterOptions: this.characterOptionsFor(clientId),
       myCharacterId: seat?.characterId ?? null,
       takenCharacterIds: this.seats
         .map((s) => s.characterId)
@@ -1250,9 +2232,9 @@ export class TurnEngine {
       availableActions: this.actionsFor(clientId),
       myIntent: this.intents.get(clientId) ?? null,
       intentsReady: [...this.intents.keys()].filter((id) =>
-        players.some((p) => p.clientId === id),
+        active.some((p) => p.clientId === id),
       ).length,
-      intentsNeeded: players.length,
+      intentsNeeded: active.length,
       myClues: this.cluesOf.get(clientId) ?? [],
       myJournal: this.journalOf.get(clientId) ?? [],
       myMemories: this.memoriesOf.get(clientId) ?? [],
@@ -1265,8 +2247,139 @@ export class TurnEngine {
       travelTo: Object.entries(this.graph.locations)
         .filter(([id]) => !this.isLocationLocked(id))
         .map(([id, loc]) => ({ id, name: loc.name || id })),
+      locationMap: this.locationMapFor(clientId),
       party: clientId === this.hostClientId ? this.partyView() : undefined,
+      ending: this.endingByClient.get(clientId) ?? null,
+      pendingEncounter: this.pendingEncounter.get(clientId) ?? null,
+      eliminated: this.isEliminated(clientId),
+      canSkip: clientId === this.hostClientId,
+      deductionBoard: this.deductionBoardFor(clientId),
+      hostBoards: clientId === this.hostClientId ? this.hostBoardsView() : undefined,
     };
+  }
+
+  private characterOptionsFor(clientId: string): CharacterOption[] {
+    const all = this.characterOptions();
+    if (this.phase === "lobby") {
+      // Lobby: public pick card only — no secretObjective (never on CharacterOption).
+      return all;
+    }
+    const mine = this.seats.find((s) => s.clientId === clientId)?.characterId;
+    return all.map((c) =>
+      c.id === mine
+        ? c
+        : { ...c, blurb: "", abilities: [] },
+    );
+  }
+
+  private locationMapFor(clientId: string): MapLocationView[] {
+    const visited = this.visitedOf.get(clientId) ?? new Set();
+    const cur = this.locationOf.get(clientId);
+    return Object.values(this.graph.locations).map((loc) => ({
+      id: loc.id,
+      name: loc.name,
+      district: loc.district,
+      mapX: loc.mapX,
+      mapY: loc.mapY,
+      visited: visited.has(loc.id),
+      current: loc.id === cur,
+      locked: this.isLocationLocked(loc.id),
+    }));
+  }
+
+  private deductionBoardFor(clientId: string): DeductionBoardView | null {
+    if (this.phase === "lobby") return null;
+    const loc = this.locationOf.get(clientId);
+    if (!loc) return null;
+    const board = this.boards.get(loc);
+    const onBoard = new Set((board?.clues ?? []).map((c) => c.clueId));
+    const myClues = this.cluesOf.get(clientId) ?? [];
+    const ctx = this.gateCtx(clientId);
+    const deductions = this.deductions
+      .filter((d) => !d.locationId || d.locationId === loc)
+      .map((d) => {
+        const presented = this.presentedDeductions.find(
+          (p) => p.deductionId === d.id && p.locationId === loc,
+        );
+        let available = gateOpen(d, this.flags, ctx);
+        if (available && d.requiresClueIds?.length) {
+          available = d.requiresClueIds.every((id) => onBoard.has(id));
+        }
+        if (available && d.requiresAnyClueIds?.length) {
+          const n = d.requiresAnyClueIds.filter((id) => onBoard.has(id)).length;
+          available = n >= (d.requiresClueCount ?? 1);
+        }
+        const refuted = Boolean(
+          d.refutedByClueIds?.length && d.refutedByClueIds.some((id) => onBoard.has(id)),
+        );
+        // Blocked when refuted with no refutation path; otherwise still available (refutation path).
+        if (refuted && !d.refutationResult) available = false;
+        return {
+          id: d.id,
+          title: d.title,
+          available: Boolean(board?.active && available),
+          refuted: refuted || undefined,
+          presented: Boolean(presented),
+          presentedByName: presented?.byName,
+          presentedByCharacterId: presented?.byCharacterId ?? null,
+        };
+      });
+    return {
+      locationId: loc,
+      locationName: locationName(this.graph, loc),
+      active: Boolean(board?.active),
+      participantNames: [...(board?.participantIds ?? [])].map(
+        (id) => this.seats.find((s) => s.clientId === id)?.displayName ?? id,
+      ),
+      myCluesToPlace: myClues.filter((c) => !onBoard.has(c.id)),
+      boardClues: (board?.clues ?? []).map((c) => ({
+        clueId: c.clueId,
+        title: c.title,
+        body: c.body,
+        source: c.source,
+        tags: c.tags,
+        placedByName: c.placedByName,
+        placedByClientId: c.placedByClientId,
+        round: c.round,
+      })),
+      deductions,
+      log: board?.log ?? [],
+      isParticipant: Boolean(board?.participantIds.has(clientId)),
+    };
+  }
+
+  private hostBoardsView(): HostBoardView[] {
+    const out: HostBoardView[] = [];
+    for (const board of this.boards.values()) {
+      if (!board.active) continue;
+      out.push({
+        locationId: board.locationId,
+        locationName: locationName(this.graph, board.locationId),
+        participantNames: [...board.participantIds].map(
+          (id) => this.seats.find((s) => s.clientId === id)?.displayName ?? id,
+        ),
+        boardClues: board.clues.map((c) => ({
+          clueId: c.clueId,
+          title: c.title,
+          body: c.body,
+          source: c.source,
+          tags: c.tags,
+          placedByName: c.placedByName,
+          placedByClientId: c.placedByClientId,
+          round: c.round,
+        })),
+        presented: this.presentedDeductions
+          .filter((p) => p.locationId === board.locationId)
+          .map((p) => ({
+            deductionId: p.deductionId,
+            title: p.title,
+            byName: p.byName,
+            round: p.round,
+          })),
+        log: board.log,
+      });
+    }
+    return out;
   }
 
   private roomImage(loc: string): string | null {
@@ -1278,10 +2391,11 @@ export class TurnEngine {
   }
 
   private sceneFor(clientId: string, loc: string | null): SceneHotspot[] {
-    if (!loc || this.phase !== "planning") return [];
+    if (!loc || this.phase === "lobby") return [];
     const pins = this.graph.locations[loc]?.scene ?? [];
     const seen = this.inspected.get(clientId) ?? new Set<string>();
     const open = this.openAbilities(clientId);
+    const ctx = this.gateCtx(clientId);
     const openInspect = new Set(
       availableInspect(
         this.graph,
@@ -1293,26 +2407,40 @@ export class TurnEngine {
         open,
         new Set((this.memoriesOf.get(clientId) ?? []).map((m) => m.id)),
         this.seesHidden(clientId),
+        ctx,
       ).map((t) => t.id),
     );
     const openNpcs = new Set(
-      availableNpcs(this.graph, loc, this.flags, open).map((n) => n.id),
+      availableNpcs(this.graph, loc, this.flags, open, this.npcRuntime, ctx).map((n) => n.id),
     );
     const used = this.talkUsed.get(clientId) ?? new Set<string>();
     const hotspots: SceneHotspot[] = [];
     for (const pin of pins) {
+      if (!gateOpen(pin, this.flags, ctx)) continue;
+      let framing = pin.framing;
+      let url = pin.url;
+      for (const v of pin.variants ?? []) {
+        if (gateOpen(v, this.flags, ctx)) {
+          if (v.framing) framing = { ...framing, ...v.framing };
+          if (v.url) url = v.url;
+          break;
+        }
+      }
       const inspectId =
         pin.interaction === "inspect" ? pin.linkNodeId : undefined;
       const npcId = pin.interaction === "talk" ? pin.linkNodeId : undefined;
       if (inspectId && !openInspect.has(inspectId)) continue;
       if (npcId && !openNpcs.has(npcId)) continue;
-      const npc = npcId
-        ? availableNpcs(this.graph, loc, this.flags).find((n) => n.id === npcId)
+      const raw = npcId
+        ? availableNpcs(this.graph, loc, this.flags, open, this.npcRuntime, ctx).find((n) => n.id === npcId)
+        : undefined;
+      const npc = raw
+        ? resolveNpcView(raw, this.npcRuntime.get(raw.npcKey || raw.id)?.attitude)
         : undefined;
       hotspots.push({
         id: pin.id,
         label: pin.label ?? "",
-        image: pin.url,
+        image: url ?? npc?.portraitUrl,
         x: pin.x,
         y: pin.y,
         w: pin.w,
@@ -1322,16 +2450,17 @@ export class TurnEngine {
         npcId,
         intro: npc?.intro,
         talkOptions: npc
-          ? availableTalkOptions(npc, this.flags, used).map((o) => ({
+          ? availableTalkOptions(npc, this.flags, used, this.oathedNpcs.has(npc.id), ctx).map((o) => ({
               id: o.id,
               label: o.label,
               veracity: this.oathedNpcs.has(npc.id) ? o.veracity : undefined,
             }))
           : undefined,
         pathway: npc?.pathwayLabel,
+        framing,
       });
     }
-    return hotspots;
+    return hotspots.sort((a, b) => (a.framing?.zIndex ?? 0) - (b.framing?.zIndex ?? 0));
   }
 
   exportState(): EngineState {
@@ -1368,11 +2497,35 @@ export class TurnEngine {
       usedAbilities: [...this.usedAbilities.entries()].map(([id, set]) => [id, [...set]]),
       firedPresence: [...this.firedPresence.entries()].map(([id, set]) => [id, [...set]]),
       endingSent: this.endingSent,
+      counters: { ...this.counters },
+      npcRuntime: serializeNpcRuntime(this.npcRuntime),
+      lockedExits: [...this.lockedExits],
+      lockedLocations: [...this.lockedLocations],
+      firedWorldEventIds: [...this.firedWorldEventIds],
+      endingIds: [...this.endingIds],
+      endingByClient: [...this.endingByClient.entries()],
+      pendingEncounter: [...this.pendingEncounter.entries()],
+      visitedOf: [...this.visitedOf.entries()].map(([id, set]) => [id, [...set]]),
+      disconnected: [...this.disconnected],
+      skipped: [...this.skipped],
+      gameEnded: this.gameEnded,
+      boards: [...this.boards.entries()].map(([id, b]) => [
+        id,
+        {
+          locationId: b.locationId,
+          active: b.active,
+          participantIds: [...b.participantIds],
+          clues: b.clues,
+          log: b.log,
+        },
+      ]),
+      presentedDeductions: this.presentedDeductions,
+      revealedClueIds: [...this.revealedClueIds],
     };
   }
 
   importState(state: EngineState) {
-    this.phase = state.phase === "planning" ? "planning" : "lobby";
+    this.phase = state.phase === "ended" ? "ended" : state.phase === "planning" ? "planning" : "lobby";
     this.round = state.round || 0;
     this.seats = state.seats?.length
       ? state.seats.map((s) => ({ ...s }))
@@ -1413,11 +2566,40 @@ export class TurnEngine {
       (state.firedPresence ?? []).map(([id, ids]) => [id, new Set(ids)]),
     );
     this.endingSent = Boolean(state.endingSent);
+    this.counters = { ...(state.counters ?? this.initialCounters) };
+    this.npcRuntime = restoreNpcRuntime(state.npcRuntime, this.graph);
+    this.lockedExits = new Set(state.lockedExits ?? []);
+    this.lockedLocations = new Set(state.lockedLocations ?? []);
+    this.firedWorldEventIds = new Set(state.firedWorldEventIds ?? []);
+    this.endingIds = [...(state.endingIds ?? [])];
+    this.endingByClient = new Map(state.endingByClient ?? []);
+    this.pendingEncounter = new Map(state.pendingEncounter ?? []);
+    this.visitedOf = new Map(
+      (state.visitedOf ?? []).map(([id, ids]) => [id, new Set(ids)]),
+    );
+    this.disconnected = new Set(state.disconnected ?? []);
+    this.skipped = new Set(state.skipped ?? []);
+    this.gameEnded = Boolean(state.gameEnded);
+    if (state.gameEnded) this.phase = "ended";
+    this.boards = new Map(
+      (state.boards ?? []).map(([id, b]) => [
+        id,
+        {
+          locationId: b.locationId,
+          active: b.active,
+          participantIds: new Set(b.participantIds),
+          clues: b.clues,
+          log: b.log,
+        },
+      ]),
+    );
+    this.presentedDeductions = state.presentedDeductions ?? [];
+    this.revealedClueIds = new Set(state.revealedClueIds ?? []);
   }
 }
 
 export type EngineState = {
-  phase: "lobby" | "planning";
+  phase: "lobby" | "planning" | "ended";
   round: number;
   seats: Seat[];
   flags: Record<string, boolean>;
@@ -1446,4 +2628,25 @@ export type EngineState = {
   usedAbilities?: [string, string[]][];
   firedPresence?: [string, string[]][];
   endingSent?: boolean;
+  counters?: Record<string, number>;
+  npcRuntime?: [string, RuntimeNpcState][];
+  lockedExits?: string[];
+  lockedLocations?: string[];
+  firedWorldEventIds?: string[];
+  endingIds?: string[];
+  endingByClient?: [string, EndingView][];
+  pendingEncounter?: [string, EncounterView][];
+  visitedOf?: [string, string[]][];
+  disconnected?: string[];
+  skipped?: string[];
+  gameEnded?: boolean;
+  boards?: [string, {
+    locationId: string;
+    active: boolean;
+    participantIds: string[];
+    clues: BoardPlacedClue[];
+    log: { id: string; round: number; text: string }[];
+  }][];
+  presentedDeductions?: PresentedDeduction[];
+  revealedClueIds?: string[];
 };

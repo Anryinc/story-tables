@@ -1,5 +1,36 @@
 /** Canonical scenario document edited in Studio and played by TurnEngine. */
 
+import type {
+  ContentEffects,
+  DeductionRule,
+  EncounterChoice,
+  EndingRule,
+  GrantClueSpec,
+  GrantItemSpec,
+  GrantStateSpec,
+  SceneFraming,
+  SecretObjective,
+  WorldEventRule,
+} from "./effects";
+
+export type {
+  ContentEffects,
+  DeductionRule,
+  EncounterChoice,
+  EndingRule,
+  EndingPerPlayer,
+  EndingWhen,
+  GrantClueSpec,
+  GrantItemSpec,
+  GrantStateSpec,
+  ItemUseOn,
+  SceneFraming,
+  SecretObjective,
+  WorldEventRule,
+  ConditionGate,
+  CounterCompare,
+} from "./effects";
+
 export type NodeKind =
   | "start"
   | "location"
@@ -48,35 +79,86 @@ export type SceneObject = {
   percent?: boolean;
   /** Постановка зафиксирована: не двигается и не меняет размер, пока не снимут. */
   locked?: boolean;
+  framing?: SceneFraming;
+  variants?: {
+    requiresFlag?: string;
+    requiresAnyFlags?: string[];
+    requiresAllFlags?: string[];
+    hideIfFlag?: string;
+    hideIfFlags?: string[];
+    requiresCharacterId?: string;
+    url?: string;
+    framing?: SceneFraming;
+  }[];
+  requiresFlag?: string;
+  requiresAnyFlags?: string[];
+  requiresAllFlags?: string[];
+  hideIfFlag?: string;
+  hideIfFlags?: string[];
+  requiresCharacterId?: string;
+  requiresPathwayId?: string;
+  requiresItemId?: string;
 };
 
 export type TimelineMarker = {
   id: string;
-  atRound: number;
+  /** Round to fire. Omit (or set whenReady) for condition-only world events. */
+  atRound?: number;
+  /** Fire when round equals the value of this counter (movable deadline). */
+  atRoundFromCounter?: string;
   title: string;
   body: string;
   scope: EventScope;
   scopeLocationId?: string;
   setFlags?: string[];
-  grantClue?: { id: string; title: string; body: string; source: string; imageUrl?: string };
+  clearFlags?: string[];
+  addCounters?: { id: string; by: number }[];
+  setCounters?: { id: string; value: number }[];
+  grantClue?: GrantClueSpec;
+  grantItem?: GrantItemSpec;
+  grantState?: GrantStateSpec;
   unlockLocationId?: string;
+  lockLocationId?: string;
+  moveNpcTo?: { npcId: string; locationId: string | null };
+  setNpcVisible?: { npcId: string; visible: boolean };
+  setNpcDead?: { npcId: string; dead?: boolean };
+  setNpcAttitude?: { npcId: string; attitude: string };
+  movePlayerTo?: string;
+  takeItemId?: string;
   requiresAbilityId?: string;
   requiresAbilityUsed?: string;
   requiresFlag?: string;
   requiresAnyFlags?: string[];
+  requiresAllFlags?: string[];
   hideIfFlag?: string;
+  hideIfFlags?: string[];
+  requiresCounters?: { id: string; gte?: number; lte?: number; eq?: number }[];
+  requiresItemId?: string;
+  requiresCharacterId?: string;
+  minRound?: number;
+  maxRound?: number;
+  /** Fire when gates match (not only at atRound). */
+  whenReady?: boolean;
+  once?: boolean;
 };
 
-export type ScenarioTalkOption = {
+export type ScenarioTalkOption = ContentEffects & {
   id: string;
   label: string;
   reply: string;
   once?: boolean;
   setFlags?: string[];
+  clearFlags?: string[];
   requiresFlag?: string;
   requiresAnyFlags?: string[];
+  requiresAllFlags?: string[];
   hideIfFlag?: string;
-  grantClue?: { id: string; title: string; body: string; source: string; imageUrl?: string };
+  hideIfFlags?: string[];
+  requiresCounters?: { id: string; gte?: number; lte?: number; eq?: number }[];
+  requiresItemId?: string;
+  requiresCharacterId?: string;
+  requiresPathwayId?: string;
+  grantClue?: GrantClueSpec;
   /** Реплика исполняет способность неписи: ставит её флаги и открывает связанное. */
   usesAbilityId?: string;
   /** Правда или ложь. Под клятвой ложь не предлагается. Пусто — не помечено. */
@@ -92,32 +174,56 @@ export type ScenarioNodeData = {
   backgrounds?: SceneBackground[];
   description?: string;
   sceneObjects?: SceneObject[];
+  /** District/zone for player map grouping. */
+  district?: string;
+  mapX?: number;
+  mapY?: number;
   body?: string;
   scope?: EventScope;
   scopeLocationId?: string;
   setFlags?: string[];
-  grantClue?: { id: string; title: string; body: string; source: string; imageUrl?: string };
+  clearFlags?: string[];
+  addCounters?: { id: string; by: number }[];
+  setCounters?: { id: string; value: number }[];
+  grantClue?: GrantClueSpec;
   unlockLocationId?: string;
+  lockLocationId?: string;
   atRound?: number;
+  whenReady?: boolean;
   flag?: string;
   inspectLabel?: string;
   inspectResult?: string;
+  /** Gated result variants; first match wins, else inspectResult. */
+  inspectResultVariants?: {
+    result: string;
+    requiresFlag?: string;
+    requiresAnyFlags?: string[];
+    requiresAllFlags?: string[];
+    hideIfFlag?: string;
+    requiresCharacterId?: string;
+    requiresPathwayId?: string;
+    requiresItemId?: string;
+  }[];
   imageUrl?: string;
-  grantItem?: { id: string; title: string; body: string; imageUrl?: string; abilityId?: string };
-  grantState?: {
-    id: string;
-    title: string;
-    body: string;
-    imageUrl?: string;
-    kind?: "mark" | "blessing" | "curse" | "restraint";
-    blocks?: ("move" | "talk" | "inspect" | "ability")[];
-  };
+  grantItem?: GrantItemSpec;
+  grantState?: GrantStateSpec;
   requiresState?: string;
   once?: boolean;
   /** each — у каждого игрока своё; world — один забирает на всех. */
   audience?: "each" | "world";
   npcName?: string;
   npcIntro?: string;
+  /** Stable key for NPC movement without duplicate nodes. Defaults to node id. */
+  npcKey?: string;
+  defaultAttitude?: string;
+  attitudes?: Record<
+    string,
+    {
+      intro?: string;
+      portraitUrl?: string;
+      talkOptions?: ScenarioTalkOption[];
+    }
+  >;
   /** Если задан, компилятор берёт эти реплики вместо одной «Поговорить». */
   talkOptions?: ScenarioTalkOption[];
   portraitUrl?: string;
@@ -128,12 +234,32 @@ export type ScenarioNodeData = {
   requiresAbilityUsed?: string;
   requiresFlag?: string;
   requiresAnyFlags?: string[];
+  requiresAllFlags?: string[];
   hideIfFlag?: string;
+  hideIfFlags?: string[];
+  requiresCounters?: { id: string; gte?: number; lte?: number; eq?: number }[];
+  requiresItemId?: string;
+  requiresCharacterId?: string;
+  requiresPathwayId?: string;
+  requiresSequenceMax?: number;
+  requiresSequenceMin?: number;
+  minRound?: number;
+  maxRound?: number;
   /** Путь и зелье неписи. Игрокам не показывается, пока не включён showPathway. */
   lore?: ScenarioCharacter["lore"];
   showPathway?: boolean;
-  /** Присутствие: enter — при входе, round — в начале хода, пока игрок здесь. */
-  trigger?: "enter" | "round";
+  /** Присутствие: enter — при входе, round — в начале хода, choice — выбор игрока. */
+  trigger?: "enter" | "round" | "choice";
+  encounterChoices?: EncounterChoice[];
+  entityId?: string;
+  movable?: boolean;
+  takeItemId?: string;
+  moveNpcTo?: { npcId: string; locationId: string | null };
+  setNpcVisible?: { npcId: string; visible: boolean };
+  setNpcDead?: { npcId: string; dead?: boolean };
+  setNpcAttitude?: { npcId: string; attitude: string };
+  movePlayerTo?: string;
+  revealToOthers?: { title: string; body: string; scope?: "same_location" | "all" };
 };
 
 export type ScenarioNode = {
@@ -154,7 +280,14 @@ export type ScenarioEdge = {
   label?: string;
   requiresFlag?: string;
   requiresAnyFlags?: string[];
+  requiresAllFlags?: string[];
   hideIfFlag?: string;
+  hideIfFlags?: string[];
+  requiresCounters?: { id: string; gte?: number; lte?: number; eq?: number }[];
+  requiresItemId?: string;
+  requiresCharacterId?: string;
+  minRound?: number;
+  maxRound?: number;
 };
 
 export type ScenarioManifest = {
@@ -190,6 +323,8 @@ export type ScenarioCharacter = {
   startLocationId?: string;
   /** Личное, ещё до улик. В начале дела кладётся в воспоминания. */
   memories?: { id: string; title: string; body: string; source?: string }[];
+  /** Secret personal objective evaluated at finale as a private outcome. */
+  secretObjective?: SecretObjective;
   lore?: {
     baseId: string;
     pathwayId: string;
@@ -206,8 +341,15 @@ export type ScenarioDocument = {
   nodes: ScenarioNode[];
   edges: ScenarioEdge[];
   initialFlags?: string[];
+  initialCounters?: Record<string, number>;
   assetIds?: string[];
   timeline?: TimelineMarker[];
+  /** Condition-driven world events (also accept whenReady timeline markers). */
+  worldEvents?: WorldEventRule[];
+  /** Data-driven endings. Cadmon keeps hard-coded narrateEnding when this is empty. */
+  endings?: EndingRule[];
+  /** Joint deduction conclusions available on location boards. */
+  deductions?: DeductionRule[];
   /** Active lore pack id (e.g. "lotm") */
   loreBaseId?: string;
   /** Roles available at the table */

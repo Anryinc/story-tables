@@ -83,9 +83,39 @@ export function resolvePlayable(projectId: string): CompiledScenario | null {
     title: legacy.manifest.title,
     graph: legacy.graph,
     timeline: [],
+    worldEvents: [],
+    endings: [],
+    deductions: [],
     characters: [],
     playersMax: legacy.manifest.playersMax ?? 4,
     playersMin: legacy.manifest.playersMin ?? 1,
     initialFlags: [],
+    initialCounters: {},
   };
+}
+
+/** Compare semver-ish versions; true if bundled is newer than stored. */
+export function isBundledNewer(storedVersion: string, bundledVersion: string): boolean {
+  const parse = (v: string) =>
+    v
+      .replace(/^v/, "")
+      .split(/[.-]/)
+      .map((p) => (/^\d+$/.test(p) ? Number(p) : p));
+  const a = parse(storedVersion || "0");
+  const b = parse(bundledVersion || "0");
+  const len = Math.max(a.length, b.length);
+  for (let i = 0; i < len; i++) {
+    const x = a[i] ?? 0;
+    const y = b[i] ?? 0;
+    if (typeof x === "number" && typeof y === "number") {
+      if (y > x) return true;
+      if (y < x) return false;
+    } else {
+      const xs = String(x);
+      const ys = String(y);
+      if (ys > xs) return true;
+      if (ys < xs) return false;
+    }
+  }
+  return false;
 }

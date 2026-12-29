@@ -1,4 +1,5 @@
 import type { Clue } from "./graph/types";
+import type { SceneFraming } from "./scenario/effects";
 
 export type ActionIntent =
   | { type: "wait" }
@@ -7,7 +8,13 @@ export type ActionIntent =
   | { type: "talk"; npcId: string; optionId: string }
   | { type: "share"; clueId: string }
   | { type: "ability"; abilityId: string; targetId?: string; targetLabel?: string }
-  | { type: "give"; itemId: string; toClientId: string };
+  | { type: "give"; itemId: string; toClientId: string }
+  | { type: "use_item"; itemId: string; useOnId: string; targetId?: string }
+  | { type: "encounter"; presenceId: string; choiceId: string }
+  | { type: "board_open" }
+  | { type: "board_join" }
+  | { type: "board_place"; clueId: string }
+  | { type: "board_conclude"; deductionId: string };
 
 export type ActionOption = {
   id: string;
@@ -42,7 +49,7 @@ export type PopupNotice = {
   round: number;
   imageUrl?: string;
   /** talk — ответ неписи, рисуется как реплика, не как карточка. */
-  kind?: "talk";
+  kind?: "talk" | "ending" | "encounter";
 };
 
 export type Memory = {
@@ -61,9 +68,58 @@ export type InventoryItem = {
   imageUrl?: string;
   /** Пока предмет у игрока, эта способность его. */
   abilityId?: string;
+  inspectText?: string;
+  consumable?: boolean;
+  /** Rounds the current carrier has held this instance. Resets on give. */
+  carriedRounds?: number;
+  trackHeldRounds?: boolean;
+  onHeldRounds?: {
+    at: number;
+    once?: boolean;
+    setFlags?: string[];
+    clearFlags?: string[];
+    addCounters?: { id: string; by: number }[];
+    setCounters?: { id: string; value: number }[];
+    grantState?: ActorState;
+    grantClue?: Clue;
+    takeItemId?: string;
+    title?: string;
+    body?: string;
+  };
+  /** Fired onHeldRounds ids already applied for this carrier streak. */
+  heldRoundsFired?: string[];
+  useOn?: {
+    id: string;
+    label: string;
+    targetId?: string;
+    targetKind: "inspect" | "npc" | "location";
+    outcomeTitle: string;
+    outcomeBody: string;
+    setFlags?: string[];
+    clearFlags?: string[];
+    addCounters?: { id: string; by: number }[];
+    setCounters?: { id: string; value: number }[];
+    grantClue?: Clue;
+    grantState?: ActorState;
+    unlockLocationId?: string;
+    consume?: boolean;
+    requiresFlag?: string;
+    requiresAnyFlags?: string[];
+    requiresAllFlags?: string[];
+    hideIfFlag?: string;
+    hideIfFlags?: string[];
+  }[];
 };
 
-export type StatusKind = "mark" | "blessing" | "curse" | "restraint";
+export type StatusKind =
+  | "mark"
+  | "blessing"
+  | "curse"
+  | "restraint"
+  | "wounded"
+  | "unconscious"
+  | "dead"
+  | "insane";
 export type StatusBlock = "move" | "talk" | "inspect" | "ability";
 
 export type ActorState = {
@@ -120,6 +176,7 @@ export type SceneHotspot = {
   intro?: string;
   talkOptions?: { id: string; label: string; veracity?: "truth" | "lie" }[];
   pathway?: string;
+  framing?: SceneFraming;
 };
 
 export type PartySeatView = {
@@ -128,6 +185,93 @@ export type PartySeatView = {
   locationName: string | null;
   ready: boolean;
   playing: boolean;
+  eliminated?: boolean;
+  condition?: string | null;
+  disconnected?: boolean;
+};
+
+export type EndingView = {
+  id: string;
+  title: string;
+  body: string;
+  personal?: { title: string; body: string } | null;
+  stopGame?: boolean;
+};
+
+export type EncounterView = {
+  presenceId: string;
+  title: string;
+  body: string;
+  choices: { id: string; label: string }[];
+};
+
+export type MapLocationView = {
+  id: string;
+  name: string;
+  district?: string;
+  mapX?: number;
+  mapY?: number;
+  visited: boolean;
+  current: boolean;
+  locked: boolean;
+};
+
+export type BoardClueView = {
+  clueId: string;
+  title: string;
+  body: string;
+  source: string;
+  tags?: string[];
+  placedByName: string;
+  placedByClientId: string;
+  round: number;
+};
+
+export type BoardDeductionView = {
+  id: string;
+  title: string;
+  /** Whether the board currently has the required clues (no truth leak). */
+  available: boolean;
+  /**
+   * Counter-evidence is on the board. If available is still true, presenting
+   * takes the refutation path (never labelled true/false in UI).
+   */
+  refuted?: boolean;
+  /** Already presented in this session or globally. */
+  presented: boolean;
+  presentedByName?: string;
+  presentedByCharacterId?: string | null;
+};
+
+export type BoardLogView = {
+  id: string;
+  round: number;
+  text: string;
+};
+
+/** Per-player view of the joint deduction board at their location. */
+export type DeductionBoardView = {
+  locationId: string;
+  locationName: string;
+  active: boolean;
+  participantNames: string[];
+  /** Clues I hold that are not yet on this board. */
+  myCluesToPlace: Clue[];
+  boardClues: BoardClueView[];
+  deductions: BoardDeductionView[];
+  log: BoardLogView[];
+  /** Host table display: same public board without myCluesToPlace. */
+  isParticipant: boolean;
+};
+
+/** Host-only shared board strip (no private clue lists). */
+export type HostBoardView = {
+  locationId: string;
+  locationName: string;
+  participantNames: string[];
+  boardClues: BoardClueView[];
+  presented: { deductionId: string; title: string; byName: string; round: number }[];
+  log: BoardLogView[];
 };
 
 export type TurnSnapshot = {
@@ -135,8 +279,8 @@ export type TurnSnapshot = {
   projectId: string;
   projectTitle: string;
   isHost: boolean;
-  status: "lobby" | "playing";
-  phase: "lobby" | "planning";
+  status: "lobby" | "playing" | "ended";
+  phase: "lobby" | "planning" | "ended";
   round: number;
   seats: Seat[];
   characterOptions: CharacterOption[];
@@ -165,6 +309,20 @@ export type TurnSnapshot = {
   lastPublicEvent: string | null;
   /** Открытые локации для шага сквозь пространство. */
   travelTo?: { id: string; name: string }[];
+  /** Карта / сгруппированные локации. */
+  locationMap?: MapLocationView[];
   /** Только у хоста: кто в какой комнате. Гостям не отправляется. */
   party?: PartySeatView[];
+  /** Active ending for this client. */
+  ending?: EndingView | null;
+  /** Pending entity encounter requiring a choice. */
+  pendingEncounter?: EncounterView | null;
+  /** Player is dead/unconscious and skipped in resolveRound. */
+  eliminated?: boolean;
+  /** Host can skip this seat. */
+  canSkip?: boolean;
+  /** Joint deduction board at my location (phone). */
+  deductionBoard?: DeductionBoardView | null;
+  /** Host-only: all active boards without private slices. */
+  hostBoards?: HostBoardView[];
 };
