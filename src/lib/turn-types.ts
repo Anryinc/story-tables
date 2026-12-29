@@ -100,7 +100,11 @@ export type InventoryItem = {
     addCounters?: { id: string; by: number }[];
     setCounters?: { id: string; value: number }[];
     grantClue?: Clue;
+    grantItem?: InventoryItem;
     grantState?: ActorState;
+    clearStateId?: string;
+    setNpcAttitude?: { npcId: string; attitude: string };
+    moveNpcTo?: { npcId: string; locationId: string | null };
     unlockLocationId?: string;
     consume?: boolean;
     requiresFlag?: string;

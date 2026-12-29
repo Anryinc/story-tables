@@ -191,6 +191,9 @@ export function compileScenario(doc: ScenarioDocument): CompiledScenario {
             requiresCharacterId: o.requiresCharacterId,
             requiresPathwayId: o.requiresPathwayId,
             requiresItemId: o.requiresItemId,
+            requiresCounters: o.requiresCounters,
+            minRound: o.minRound,
+            maxRound: o.maxRound,
           }),
         ),
     };
@@ -261,6 +264,8 @@ export function compileScenario(doc: ScenarioDocument): CompiledScenario {
               })
             : child.data.grantItem,
           grantState: child.data.grantState,
+          clearStateId: child.data.clearStateId,
+          setNpcAttitude: child.data.setNpcAttitude,
           requiresState: child.data.requiresState,
           requiresAbilityId: child.data.requiresAbilityId,
           ...gateFrom(child.data),

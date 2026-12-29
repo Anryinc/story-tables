@@ -102,7 +102,11 @@ export type ItemUseOn = {
   addCounters?: { id: string; by: number }[];
   setCounters?: { id: string; value: number }[];
   grantClue?: GrantClueSpec;
+  grantItem?: GrantItemSpec;
   grantState?: GrantStateSpec;
+  clearStateId?: string;
+  setNpcAttitude?: { npcId: string; attitude: string };
+  moveNpcTo?: { npcId: string; locationId: string | null };
   unlockLocationId?: string;
   consume?: boolean;
   requiresFlag?: string;

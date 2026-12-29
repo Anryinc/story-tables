@@ -1447,7 +1447,11 @@ export class TurnEngine {
       addCounters: use.addCounters,
       setCounters: use.setCounters,
       grantClue: use.grantClue,
+      grantItem: use.grantItem,
       grantState: use.grantState,
+      clearStateId: use.clearStateId,
+      setNpcAttitude: use.setNpcAttitude,
+      moveNpcTo: use.moveNpcTo,
       unlockLocationId: use.unlockLocationId,
     });
     if (use.consume || item.consumable) {
@@ -1803,6 +1807,8 @@ export class TurnEngine {
       kind: t.grantState.kind ?? "mark",
       blocks: t.grantState.blocks ?? defaultBlocks(t.grantState.kind),
     });
+    if (t.clearStateId) this.clearStatus(clientId, t.clearStateId);
+    if (t.setNpcAttitude) this.applyContentEffects(clientId, { setNpcAttitude: t.setNpcAttitude });
     this.pushJournal(clientId, t.label, result);
     this.lastResultOf.set(clientId, result);
     this.pushPopup(clientId, t.clue?.title ?? t.label, result, this.round, t.image ?? t.item?.imageUrl);

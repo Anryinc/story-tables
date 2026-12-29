@@ -98,6 +98,9 @@ export type SceneObject = {
   requiresCharacterId?: string;
   requiresPathwayId?: string;
   requiresItemId?: string;
+  requiresCounters?: { id: string; gte?: number; lte?: number; eq?: number }[];
+  minRound?: number;
+  maxRound?: number;
 };
 
 export type TimelineMarker = {
@@ -207,6 +210,7 @@ export type ScenarioNodeData = {
   imageUrl?: string;
   grantItem?: GrantItemSpec;
   grantState?: GrantStateSpec;
+  clearStateId?: string;
   requiresState?: string;
   once?: boolean;
   /** each — у каждого игрока своё; world — один забирает на всех. */
