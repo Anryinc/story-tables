@@ -1,0 +1,269 @@
+/**
+ * Shared condition and effect shapes used by scenario authoring, compile, and TurnEngine.
+ * All fields are optional for backward compatibility with existing scenarios.
+ */
+
+export type CounterCompare = {
+  id: string;
+  gte?: number;
+  lte?: number;
+  eq?: number;
+};
+
+/** Rich gate usable on exits, inspects, talk options, scene objects, NPCs, presences, events, endings. */
+export type ConditionGate = {
+  requiresFlag?: string;
+  requiresAnyFlags?: string[];
+  /** All listed flags must be set. */
+  requiresAllFlags?: string[];
+  hideIfFlag?: string;
+  /** Fail if any of these flags are set. */
+  hideIfFlags?: string[];
+  requiresCounters?: CounterCompare[];
+  requiresItemId?: string;
+  requiresCharacterId?: string;
+  requiresPathwayId?: string;
+  /** Sequence rank must be <= this (higher sequence = lower number in LoTM). */
+  requiresSequenceMax?: number;
+  requiresSequenceMin?: number;
+  requiresState?: string;
+  minRound?: number;
+  maxRound?: number;
+  atRound?: number;
+  allPlayersIn?: string;
+  anyPlayerIn?: string;
+  aliveAtMost?: number;
+  aliveAtLeast?: number;
+};
+
+export type GrantClueSpec = {
+  id: string;
+  title: string;
+  body: string;
+  source: string;
+  imageUrl?: string;
+  /** Investigation line / tag for journal grouping. */
+  tags?: string[];
+};
+
+export type GrantItemSpec = {
+  id: string;
+  title: string;
+  body: string;
+  imageUrl?: string;
+  abilityId?: string;
+  /** Extra inspection text when viewing in inventory. */
+  inspectText?: string;
+  /** Removed after a successful use-on action. */
+  consumable?: boolean;
+  /** Use this item on a scene object, NPC, or the current location. */
+  useOn?: ItemUseOn[];
+};
+
+export type ItemUseOn = {
+  id: string;
+  label: string;
+  /** inspect node id, npc id, or location id. Empty = any of targetKind. */
+  targetId?: string;
+  targetKind: "inspect" | "npc" | "location";
+  outcomeTitle: string;
+  outcomeBody: string;
+  setFlags?: string[];
+  clearFlags?: string[];
+  addCounters?: { id: string; by: number }[];
+  setCounters?: { id: string; value: number }[];
+  grantClue?: GrantClueSpec;
+  grantState?: GrantStateSpec;
+  unlockLocationId?: string;
+  consume?: boolean;
+  requiresFlag?: string;
+  requiresAnyFlags?: string[];
+  requiresAllFlags?: string[];
+  hideIfFlag?: string;
+  hideIfFlags?: string[];
+};
+
+export type GrantStateSpec = {
+  id: string;
+  title: string;
+  body: string;
+  imageUrl?: string;
+  kind?: "mark" | "blessing" | "curse" | "restraint" | "wounded" | "unconscious" | "dead" | "insane";
+  blocks?: ("move" | "talk" | "inspect" | "ability")[];
+  /** Auto-applied blocks for dead/unconscious if blocks omitted. */
+  untilRound?: number;
+};
+
+/** Side effects that content can apply (talk, events, endings, encounters, betrayal). */
+export type ContentEffects = {
+  setFlags?: string[];
+  clearFlags?: string[];
+  addCounters?: { id: string; by: number }[];
+  setCounters?: { id: string; value: number }[];
+  grantClue?: GrantClueSpec;
+  grantItem?: GrantItemSpec;
+  takeItemId?: string;
+  grantState?: GrantStateSpec;
+  clearStateId?: string;
+  unlockLocationId?: string;
+  lockLocationId?: string;
+  /** Seal a specific exit until unlocked again via unlockExit. */
+  lockExit?: { from: string; to: string };
+  unlockExit?: { from: string; to: string };
+  moveNpcTo?: { npcId: string; locationId: string | null };
+  setNpcVisible?: { npcId: string; visible: boolean };
+  setNpcDead?: { npcId: string; dead?: boolean };
+  setNpcMissing?: { npcId: string; missing?: boolean };
+  setNpcAttitude?: { npcId: string; attitude: string };
+  setNpcState?: { npcId: string; key: string; value: string };
+  movePlayerTo?: string;
+  /** Broadcast a notice to other players in the same room (or all if scope all). */
+  revealToOthers?: { title: string; body: string; scope?: "same_location" | "all" };
+};
+
+export type EndingWhen = ConditionGate & {
+  /** Deduction ids that must have been presented (by anyone). */
+  presentedDeductions?: string[];
+  /** Deduction id that this character personally presented. */
+  presentedDeductionBySelf?: string;
+  /** Clue ids that must have been placed on any board (revealed). */
+  revealedClueIds?: string[];
+  /** Clue ids that must still be private (never placed). */
+  withheldClueIds?: string[];
+  /** Ending id already reached (for personal outcomes chained to a finale). */
+  endingId?: string;
+  heldItemId?: string;
+  npcAttitude?: { npcId: string; attitude: string };
+};
+
+export type EndingPerPlayer = {
+  id: string;
+  characterId?: string;
+  when?: EndingWhen;
+  title: string;
+  body: string;
+};
+
+/** Scenario-authored deduction / conclusion on a joint board. */
+export type DeductionRule = ConditionGate &
+  ContentEffects & {
+    id: string;
+    /** Question or conclusion title shown to players. */
+    title: string;
+    /** Result text after presenting — never labelled true/false in UI. */
+    result: string;
+    /** All of these clue ids must be on the board. */
+    requiresClueIds?: string[];
+    /** At least one of these clue ids must be on the board. */
+    requiresAnyClueIds?: string[];
+    /** Minimum number of clues from requiresAnyClueIds (default 1 if that list set). */
+    requiresClueCount?: number;
+    /** Optional location lock: only proposable at this location's board. */
+    locationId?: string;
+    /**
+     * Author-only truth marker for endings/validation. Never shown in UI.
+     * true = correct, false = false lead, omit = unmarked.
+     */
+    truth?: boolean;
+    unlockLocationId?: string;
+  };
+
+export type EndingRule = {
+  id: string;
+  title: string;
+  body: string;
+  /** Higher wins; first match among equal priority. Default 0. */
+  priority?: number;
+  when: EndingWhen;
+  perPlayer?: EndingPerPlayer[];
+  stopGame?: boolean;
+  moveAllTo?: string;
+  setFlags?: string[];
+  clearFlags?: string[];
+};
+
+/** Secret personal objective on a character, evaluated at ending time. */
+export type SecretObjective = {
+  id: string;
+  title: string;
+  body: string;
+  /** Shown only to that player when conditions match at finale. */
+  successTitle?: string;
+  successBody?: string;
+  failTitle?: string;
+  failBody?: string;
+  when?: EndingWhen;
+};
+
+export type WorldEventRule = ConditionGate &
+  ContentEffects & {
+    id: string;
+    title: string;
+    body: string;
+    /** Fire once when conditions first match. Default true. */
+    once?: boolean;
+    /** Optional round schedule; if set, only considered that round (legacy timeline). */
+    atRound?: number;
+    /** If true, atRound is ignored and event fires whenever when/gates match. */
+    whenReady?: boolean;
+    scope: "actor" | "same_location" | "all";
+    scopeLocationId?: string;
+    requiresAbilityId?: string;
+    requiresAbilityUsed?: string;
+    unlockLocationId?: string;
+    grantClue?: GrantClueSpec;
+  };
+
+export type EncounterChoice = ConditionGate &
+  ContentEffects & {
+    id: string;
+    label: string;
+    reply: string;
+    requiresItemId?: string;
+    requiresAbilityId?: string;
+    consumeItem?: boolean;
+  };
+
+export type NpcAttitudeVariant = {
+  attitude: string;
+  intro?: string;
+  portraitUrl?: string;
+  poseUrl?: string;
+  talkOptions?: unknown;
+};
+
+export type SceneFraming = {
+  /** Multiplier on authored w/h. Default 1. */
+  scale?: number;
+  /** Vertical/horizontal alignment of the figure inside its box. */
+  anchor?: "bottom" | "center" | "top" | "left" | "right";
+  /** Hint for object-fit / crop. */
+  crop?: "bust" | "half" | "full" | "closeup";
+  zIndex?: number;
+  flipX?: boolean;
+};
+
+export function mergeGateFields<T extends ConditionGate>(target: T, source: ConditionGate): T {
+  return {
+    ...target,
+    requiresFlag: source.requiresFlag ?? target.requiresFlag,
+    requiresAnyFlags: source.requiresAnyFlags ?? target.requiresAnyFlags,
+    requiresAllFlags: source.requiresAllFlags ?? target.requiresAllFlags,
+    hideIfFlag: source.hideIfFlag ?? target.hideIfFlag,
+    hideIfFlags: source.hideIfFlags ?? target.hideIfFlags,
+    requiresCounters: source.requiresCounters ?? target.requiresCounters,
+    requiresItemId: source.requiresItemId ?? target.requiresItemId,
+    requiresCharacterId: source.requiresCharacterId ?? target.requiresCharacterId,
+    requiresPathwayId: source.requiresPathwayId ?? target.requiresPathwayId,
+    requiresSequenceMax: source.requiresSequenceMax ?? target.requiresSequenceMax,
+    requiresSequenceMin: source.requiresSequenceMin ?? target.requiresSequenceMin,
+    requiresState: source.requiresState ?? target.requiresState,
+    minRound: source.minRound ?? target.minRound,
+    maxRound: source.maxRound ?? target.maxRound,
+    atRound: source.atRound ?? target.atRound,
+    allPlayersIn: source.allPlayersIn ?? target.allPlayersIn,
+    anyPlayerIn: source.anyPlayerIn ?? target.anyPlayerIn,
+    aliveAtMost: source.aliveAtMost ?? target.aliveAtMost,
+    aliveAtLeast: source.aliveAtLeast ?? target.aliveAtLeast,
+  };
+}

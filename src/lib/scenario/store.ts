@@ -53,6 +53,11 @@ export function hideScenario(id: string) {
   localStorage.setItem(HIDDEN_KEY, JSON.stringify([...ids]));
 }
 
+export function unhideScenario(id: string) {
+  const ids = hiddenScenarioIds().filter((x) => x !== id);
+  localStorage.setItem(HIDDEN_KEY, JSON.stringify(ids));
+}
+
 export function deleteScenario(id: string) {
   const map = readAll();
   delete map[id];
