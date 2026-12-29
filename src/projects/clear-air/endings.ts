@@ -31,8 +31,9 @@ const personal: EndingPerPlayer[] = [
     title: "Чистые руки, живой друг",
     body: "Вайс проснулся и назвал вещи своими именами. Пепел чертежа остыл раньше, чем кто-то успел прочесть «L.H.».",
     when: {
-      requiresAllFlags: ["ded_weiss_innocent", "lily_blueprint_destroyed"],
-      hideIfFlag: "lily_blueprint_exposed",
+      endingId: "end_morning_tussock",
+      requiresAllFlags: ["personal_stake_lily", "ded_weiss_innocent", "lily_blueprint_destroyed"],
+      hideIfFlags: ["lily_blueprint_exposed", "finale_betrayed"],
       withheldClueIds: ["clue_main_lily_initials"],
       npcAttitude: { npcId: "npc_weiss", attitude: "restored_ally" },
     },
@@ -43,8 +44,9 @@ const personal: EndingPerPlayer[] = [
     title: "Чистые руки, живой друг",
     body: "Вайс жив и свободен от чужого признания. Синька так и осталась у вас — и не легла на Доску.",
     when: {
-      requiresFlag: "ded_weiss_innocent",
-      hideIfFlag: "lily_blueprint_exposed",
+      endingId: "end_morning_tussock",
+      requiresAllFlags: ["personal_stake_lily", "ded_weiss_innocent"],
+      hideIfFlags: ["lily_blueprint_exposed", "finale_betrayed"],
       withheldClueIds: ["clue_main_lily_initials"],
       heldItemId: "item_lily_blueprint",
       npcAttitude: { npcId: "npc_weiss", attitude: "restored_ally" },
@@ -56,9 +58,11 @@ const personal: EndingPerPlayer[] = [
     title: "Первая полоса и свобода",
     body: "Главный вывод вынесли вы. Долг больше не держит вас за горло, и полоса не куплена молчанием.",
     when: {
+      endingId: "end_morning_tussock",
       presentedDeductionBySelf: "ded_true_crane_mastermind",
+      requiresAllFlags: ["personal_stake_arthur"],
       requiresAnyFlags: ["arthur_debt_cleared", "press_clean_truth"],
-      hideIfFlag: "press_buried",
+      hideIfFlags: ["press_buried", "finale_betrayed"],
     },
   },
   {
@@ -67,9 +71,11 @@ const personal: EndingPerPlayer[] = [
     title: "Первая полоса и свобода",
     body: "Вы первыми назвали роль Мерроу. Расписка больше не ваша цепь, и статья не похоронена.",
     when: {
+      endingId: "end_morning_tussock",
       presentedDeductionBySelf: "ded_true_merrow_complicit",
+      requiresAllFlags: ["personal_stake_arthur"],
       requiresAnyFlags: ["arthur_debt_cleared", "press_clean_truth"],
-      hideIfFlag: "press_buried",
+      hideIfFlags: ["press_buried", "finale_betrayed"],
     },
   },
   {
@@ -131,7 +137,8 @@ const personal: EndingPerPlayer[] = [
     body: "Мерроу дожил до суда, Крейн обезврежена, а утро над Тассоком не куплено чужой сделкой.",
     when: {
       endingId: "end_morning_tussock",
-      requiresAllFlags: ["merrow_saved", "crane_neutralized"],
+      requiresAllFlags: ["personal_stake_edith", "merrow_saved", "crane_neutralized"],
+      hideIfFlags: ["finale_betrayed", "end_trigger_mi9"],
     },
   },
   {
@@ -187,8 +194,8 @@ const personal: EndingPerPlayer[] = [
     body: "Клара дома, Мур не за решёткой, и Восточный район встретил утро без чужого хора.",
     when: {
       endingId: "end_morning_tussock",
-      requiresFlag: "ded_moore_cleared",
-      hideIfFlag: "false_union_accused",
+      requiresAllFlags: ["personal_stake_guy", "ded_moore_cleared"],
+      hideIfFlags: ["false_union_accused", "finale_betrayed"],
       requiresCounters: [{ id: "cnt_clara_rescued_workers", gte: 5 }],
     },
   },
@@ -211,21 +218,35 @@ const personal: EndingPerPlayer[] = [
     characterId: "char_nora",
     title: "Запретная библиотека",
     body: "Вы знаете, кто писал. Дневник Крейн остался у вас, и рассудок выдержал.",
-    when: { requiresFlag: "nora_sender_found", heldItemId: "item_crane_journal" },
+    when: {
+      endingId: "end_morning_tussock",
+      requiresAllFlags: ["personal_stake_nora", "nora_sender_found"],
+      heldItemId: "item_crane_journal",
+      hideIfFlags: ["finale_betrayed"],
+    },
   },
   {
     id: "po_nora_triumph_shard",
     characterId: "char_nora",
     title: "Запретная библиотека",
     body: "Автор письма найден. Осколок хора шепчет уже только вам.",
-    when: { requiresFlag: "nora_sender_found", heldItemId: "item_glass_shard" },
+    when: {
+      endingId: "end_morning_tussock",
+      requiresAllFlags: ["personal_stake_nora", "nora_sender_found"],
+      heldItemId: "item_glass_shard",
+      hideIfFlags: ["finale_betrayed"],
+    },
   },
   {
     id: "po_nora_prudent",
     characterId: "char_nora",
     title: "Знание без бездны",
     body: "Вы узнали автора письма и отдали запретное Церкви. Бездна осталась за чужой печатью.",
-    when: { requiresFlag: "nora_sender_found" },
+    when: {
+      endingId: "end_morning_tussock",
+      requiresAllFlags: ["personal_stake_nora", "nora_sender_found"],
+      hideIfFlags: ["finale_betrayed"],
+    },
   },
   {
     id: "po_victor_triumph",
@@ -234,7 +255,8 @@ const personal: EndingPerPlayer[] = [
     body: "Реликвия ушла в фургон Короны. Газеты молчат, контракт закрыт, кресло ждёт.",
     when: {
       endingId: "end_hidden_price",
-      hideIfFlags: ["press_uncensored", "victor_betrayed_mi9"],
+      requiresAllFlags: ["personal_stake_victor"],
+      hideIfFlags: ["press_uncensored", "victor_betrayed_mi9", "finale_betrayed"],
     },
   },
   {
@@ -242,7 +264,10 @@ const personal: EndingPerPlayer[] = [
     characterId: "char_victor",
     title: "Выход из тени",
     body: "Вы порвали контракт с Гривом и довели дело до утра, которое не принадлежит Отделу 9.",
-    when: { endingId: "end_morning_tussock", requiresFlag: "victor_betrayed_mi9" },
+    when: {
+      endingId: "end_morning_tussock",
+      requiresAllFlags: ["personal_stake_victor", "victor_betrayed_mi9"],
+    },
   },
   {
     id: "po_victor_fail",
@@ -282,8 +307,8 @@ const personal: EndingPerPlayer[] = [
     body: "Сироты спят без кошмаров, хор под церковной печатью, и тайна не ушла в газеты.",
     when: {
       endingId: "end_morning_tussock",
-      requiresFlag: "side4_orphans_cured",
-      hideIfFlag: "press_uncensored",
+      requiresAllFlags: ["personal_stake_martin", "side4_orphans_cured"],
+      hideIfFlags: ["press_uncensored", "finale_betrayed"],
     },
   },
 ];

@@ -1,7 +1,6 @@
 /**
  * Per-role personal success: each clear-air character can reach a non-fail
- * personal outcome within 24 rounds on at least one scripted ending path
- * that follows Case-tab goal conditions.
+ * personal outcome within 24 rounds on a scripted mid→chamber→ending path.
  */
 import { compileScenario } from "@/lib/scenario/compile";
 import { TurnEngine } from "@/lib/turn-engine";
@@ -61,7 +60,8 @@ function closeRound(eng: TurnEngine, host: string, ids: string[]) {
     if (prop?.canVote) eng.submitIntent(id, { type: "finale_vote", vote: "aye" });
     const enc = eng.snapshotFor(id).pendingEncounter;
     if (enc) {
-      const flee = enc.choices.find((c) => c.id === "__flee") ?? enc.choices.find((c) => !c.locked);
+      const role = enc.choices.find((c) => /личн/i.test(c.label) && !c.locked);
+      const flee = role ?? enc.choices.find((c) => c.id === "__flee") ?? enc.choices.find((c) => !c.locked);
       if (flee && !flee.locked) {
         eng.submitIntent(id, { type: "encounter", presenceId: enc.presenceId, choiceId: flee.id });
       }
@@ -71,6 +71,15 @@ function closeRound(eng: TurnEngine, host: string, ids: string[]) {
   for (const id of ids) {
     if (eng.snapshotFor(host).phase === "ended") return;
     if (!eng.snapshotFor(id).myIntent) eng.submitIntent(id, { type: "wait" });
+  }
+}
+
+function advanceTo(eng: TurnEngine, host: string, ids: string[], targetRound: number) {
+  let guard = 0;
+  while (eng.snapshotFor(host).round < targetRound && eng.snapshotFor(host).phase !== "ended") {
+    closeRound(eng, host, ids);
+    guard += 1;
+    if (guard > 40) throw new Error(`advanceTo ${targetRound} stuck`);
   }
 }
 
@@ -116,7 +125,6 @@ function present(eng: TurnEngine, clientId: string, deductionId: string) {
   }
   const r = eng.submitIntent(clientId, { type: "board_conclude", deductionId });
   if (!r.ok) {
-    // Force presentation record if board gates block — still exercise ending when.
     const any = eng as unknown as {
       presentedDeductions: {
         deductionId: string;
@@ -130,6 +138,7 @@ function present(eng: TurnEngine, clientId: string, deductionId: string) {
       seats: { clientId: string; characterId: string | null; displayName: string }[];
       locationOf: Map<string, string>;
       round: number;
+      flags: Record<string, boolean>;
     };
     const seat = any.seats.find((s) => s.clientId === clientId);
     any.presentedDeductions.push({
@@ -141,6 +150,7 @@ function present(eng: TurnEngine, clientId: string, deductionId: string) {
       title: deductionId,
       byName: seat?.displayName ?? clientId,
     });
+    any.flags[deductionId] = true;
   }
 }
 
@@ -156,25 +166,25 @@ function setNpcAttitude(eng: TurnEngine, npcId: string, attitude: string) {
 function isPersonalSuccess(title: string | undefined | null, characterId: string): boolean {
   if (!title) return false;
   const fail =
-    /не уберёг|безнаказанность|в долгах|сломанн|предатель|пристальный|раскрытый|руины|слишком скорый/i.test(
+    /не уберёг|безнаказанность|в долгах|сломанн|предатель|пристальный|раскрытый|руины|слишком скорый|чистый вексель|спасённый, но|семья под/i.test(
       title,
     );
   if (fail) return false;
-  // Role-specific success titles from Case / endings
-  if (characterId === "char_lily") return /чистые руки|спасённый/i.test(title);
-  if (characterId === "char_arthur") return /первая полоса|чистый вексель/i.test(title);
+  if (characterId === "char_lily") return /чистые руки/i.test(title);
+  if (characterId === "char_arthur") return /первая полоса/i.test(title);
   if (characterId === "char_edith") return /закон без/i.test(title);
-  if (characterId === "char_guy") return /семья/i.test(title);
+  if (characterId === "char_guy") return /семья и район/i.test(title);
   if (characterId === "char_nora") return /запретн|знание без/i.test(title);
   if (characterId === "char_victor") return /советник|выход из тени/i.test(title);
-  if (characterId === "char_martin") return /возвращение|спасённые дети/i.test(title);
+  if (characterId === "char_martin") return /возвращение/i.test(title);
   return !fail;
 }
 
 function runRole(
   characterId: string,
   label: string,
-  setup: (eng: TurnEngine, host: string, partner: string) => void,
+  midSetup: (eng: TurnEngine, host: string) => void,
+  chamberChoiceId: string | null,
   endFlags: string[],
 ) {
   const seats: Seat[] = [
@@ -183,19 +193,50 @@ function runRole(
   ];
   const { eng, host } = makeEngine(seats);
   const ids = seats.map((s) => s.clientId);
-  const partner = ids[1]!;
   closeRound(eng, host, ids);
-  setup(eng, host, partner);
-  // Keep under 24 rounds
-  for (let i = 0; i < 3; i += 1) closeRound(eng, host, ids);
+  advanceTo(eng, host, ids, 9);
+  midSetup(eng, host);
+  advanceTo(eng, host, ids, 12);
+  forceFlags(eng, ["crane_neutralized", "unlock_und_resonator_chamber", "finale_window_open"]);
+  for (const id of ids) setLoc(eng, id, "und_resonator_chamber");
+  if (chamberChoiceId) {
+    const choirId = "pr_ent_glass_choir_und_resonator_chamber";
+    eng.openEncounter(host, choirId);
+    const enc = eng.snapshotFor(host).pendingEncounter;
+    const role = enc?.choices.find((c) => c.id === chamberChoiceId && !c.locked);
+    if (role && enc) {
+      eng.submitIntent(host, {
+        type: "encounter",
+        presenceId: enc.presenceId,
+        choiceId: chamberChoiceId,
+      });
+    }
+  }
+  closeRound(eng, host, ids);
+  advanceTo(eng, host, ids, 14);
   forceFlags(eng, endFlags);
-  closeRound(eng, host, ids);
-  // Resolve group finale if still open
-  for (let i = 0; i < 3; i += 1) {
+  for (let i = 0; i < 6; i += 1) {
     if (eng.snapshotFor(host).phase === "ended") break;
     for (const id of ids) {
       const prop = eng.snapshotFor(id).finaleProposal;
       if (prop?.canVote) eng.submitIntent(id, { type: "finale_vote", vote: "aye" });
+    }
+    if (!eng.snapshotFor(host).finaleProposal && eng.snapshotFor(host).phase !== "ended") {
+      const choirId = "pr_ent_glass_choir_und_resonator_chamber";
+      eng.openEncounter(host, choirId);
+      const e2 = eng.snapshotFor(host).pendingEncounter;
+      const preferMi9 = endFlags.includes("end_trigger_mi9");
+      const finale = preferMi9
+        ? e2?.choices.find((c) => c.id === "mi9" && !c.locked)
+        : e2?.choices.find((c) => c.id === "seal" && !c.locked) ??
+          e2?.choices.find((c) => /финал/i.test(c.label) && !c.locked && c.id !== "silence");
+      if (finale && e2) {
+        eng.submitIntent(host, {
+          type: "encounter",
+          presenceId: e2.presenceId,
+          choiceId: finale.id,
+        });
+      }
     }
     closeRound(eng, host, ids);
   }
@@ -203,6 +244,7 @@ function runRole(
   const title = snap.ending?.personal?.title;
   const round = snap.round;
   check(round <= 24, `${label} finished by R24 (got ${round})`);
+  check(round >= 9, `${label} not before ~R9 (got ${round})`);
   check(snap.phase === "ended", `${label} reached an ending (${snap.phase})`);
   check(isPersonalSuccess(title, characterId), `${label} personal success (got «${title ?? "none"}»)`);
   console.log(`  ${label}: ending=${snap.ending?.id ?? "?"} personal=«${title ?? "none"}» @R${round}`);
@@ -214,10 +256,15 @@ runRole(
   "char_lily",
   "lily",
   (eng, host) => {
+    grantClue(eng, host, "clue_main_weiss_confession");
+    grantClue(eng, host, "clue_main_weiss_ruler_code");
+    present(eng, host, "ded_true_weiss_hypnotized");
     forceFlags(eng, ["ded_weiss_innocent", "lily_blueprint_destroyed"]);
     setNpcAttitude(eng, "npc_weiss", "restored_ally");
     grantItem(eng, host, "item_lily_blueprint");
+    grantItem(eng, host, "item_lead_casket");
   },
+  "role_lily_weiss",
   ["end_trigger_morning", "node1_tower_disabled", "crane_neutralized"],
 );
 
@@ -228,28 +275,38 @@ runRole(
     grantClue(eng, host, "clue_main_copper_shavings");
     grantClue(eng, host, "clue_main_medical_notes");
     grantClue(eng, host, "clue_main_crane_protocols");
+    grantClue(eng, host, "clue_main_infirmary_transfers");
+    grantClue(eng, host, "clue_main_crane_gloves");
     present(eng, host, "ded_true_crane_mastermind");
-    forceFlags(eng, ["arthur_debt_cleared", "ded_true_crane_mastermind"]);
+    forceFlags(eng, ["arthur_debt_cleared"]);
+    grantItem(eng, host, "item_lead_casket");
   },
+  "role_arthur_press",
   ["end_trigger_morning", "node1_tower_disabled", "crane_neutralized"],
 );
 
 runRole(
   "char_edith",
   "edith",
-  (eng) => {
-    forceFlags(eng, ["merrow_saved", "crane_neutralized"]);
+  (eng, host) => {
+    forceFlags(eng, ["merrow_saved"]);
+    grantItem(eng, host, "item_lead_casket");
   },
+  "role_edith_warrant",
   ["end_trigger_morning", "node1_tower_disabled", "crane_neutralized"],
 );
 
 runRole(
   "char_guy",
   "guy",
-  (eng) => {
+  (eng, host) => {
+    grantClue(eng, host, "clue_main_union_tools");
+    grantClue(eng, host, "clue_main_moore_sheltered");
+    present(eng, host, "ded_true_moore_savior");
     forceFlags(eng, ["ded_moore_cleared"]);
-    forceCounters(eng, { cnt_clara_rescued_workers: 5 });
+    grantItem(eng, host, "item_lead_casket");
   },
+  "role_guy_clara",
   ["end_trigger_morning", "node1_tower_disabled", "crane_neutralized"],
 );
 
@@ -257,28 +314,31 @@ runRole(
   "char_nora",
   "nora",
   (eng, host) => {
-    forceFlags(eng, ["nora_sender_found"]);
-    // Shard does not inflict insanity on hold (journal does after 4 rounds).
     grantItem(eng, host, "item_glass_shard");
+    grantItem(eng, host, "item_lead_casket");
   },
+  "role_nora_keep",
   ["end_trigger_morning", "node1_tower_disabled", "crane_neutralized"],
 );
 
 runRole(
   "char_victor",
   "victor",
-  (eng) => {
+  (eng, host) => {
     forceFlags(eng, ["mi9_deal_active"]);
   },
+  "role_victor_signal",
   ["end_trigger_mi9"],
 );
 
 runRole(
   "char_martin",
   "martin",
-  (eng) => {
+  (eng, host) => {
     forceFlags(eng, ["side4_orphans_cured"]);
+    grantItem(eng, host, "item_lead_casket");
   },
+  "role_martin_seal_church",
   ["end_trigger_morning", "node1_tower_disabled", "crane_neutralized"],
 );
 

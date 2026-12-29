@@ -32,10 +32,11 @@ export const characters: ScenarioCharacter[] = [
       successBody: "Вайс пробудился, обвинение снято, а чертёж так и не лёг на Доску.",
       failTitle: "Сломанная линейка",
       failBody:
-        "Вайса не сняли с обвинения до хора — или чертёж с инициалами всё же всплыл. Нужны были вывод о его невиновности и живой Вайс утром.",
+        "Вайса не сняли с обвинения до хора — или чертёж с инициалами всё же всплыл. Нужны были вывод о невиновности, ставка у сосуда и утро без чужой сделки.",
       when: {
-        requiresFlag: "ded_weiss_innocent",
-        hideIfFlag: "lily_blueprint_exposed",
+        endingId: "end_morning_tussock",
+        requiresAllFlags: ["personal_stake_lily", "ded_weiss_innocent"],
+        hideIfFlags: ["lily_blueprint_exposed", "finale_betrayed"],
         withheldClueIds: ["clue_main_lily_initials"],
         npcAttitude: { npcId: "npc_weiss", attitude: "restored_ally" },
       },
@@ -72,11 +73,13 @@ export const characters: ScenarioCharacter[] = [
       successBody: "Вывод за вами, долг закрыт, статья не похоронена.",
       failTitle: "В долгах и в тени",
       failBody:
-        "Не хватило либо вашего ключевого вывода на Доске (Крейн/Мерроу), либо закрытого долга — либо статью похоронили. Один вывод без свободы от расписки не спасает полосу.",
+        "Не хватило ключевого вывода на Доске, ставки у сосуда и утра без похороненной полосы. Один ранний вывод без финала не закрывает дело.",
       when: {
+        endingId: "end_morning_tussock",
         presentedAnyBySelf: true,
+        requiresAllFlags: ["personal_stake_arthur"],
         requiresAnyFlags: ["arthur_debt_cleared", "press_clean_truth"],
-        hideIfFlag: "press_buried",
+        hideIfFlags: ["press_buried", "finale_betrayed"],
       },
     },
     lore: { baseId: "lotm", pathwayId: "visionary", sequenceRank: 8 },
@@ -111,10 +114,11 @@ export const characters: ScenarioCharacter[] = [
       successBody: "Мерроу спасён для суда, Крейн обезврежена, город дышит.",
       failTitle: "Безнаказанность",
       failBody:
-        "Мерроу не довели до суда при живом городе — либо сделка Короны, либо общий хор. Нужны были спасение Мерроу и остановка Крейн без сдачи дела MI9.",
+        "Мерроу не довели до суда при живом городе — либо сделка Короны, либо общий хор. Нужны были ордер у сосуда, спасение Мерроу и остановка Крейн без сдачи дела MI9.",
       when: {
         endingId: "end_morning_tussock",
-        requiresAllFlags: ["merrow_saved", "crane_neutralized"],
+        requiresAllFlags: ["personal_stake_edith", "merrow_saved", "crane_neutralized"],
+        hideIfFlags: ["finale_betrayed", "end_trigger_mi9"],
       },
     },
     lore: { baseId: "lotm", pathwayId: "justiciar", sequenceRank: 8 },
@@ -148,10 +152,11 @@ export const characters: ScenarioCharacter[] = [
       successBody: "Клара жива, Мур оправдан, район устоял.",
       failTitle: "Не уберёг",
       failBody:
-        "Клара не выведена и/или Мур остался под ударом, пока город запел. Нужны были оправдание Мура на Доске и путь к убежищу до срока.",
+        "Клара не выведена и/или Мур остался под ударом, пока город запел. Нужны были оправдание Мура на Доске, сигнал у сосуда и чистое утро.",
       when: {
-        requiresFlag: "ded_moore_cleared",
-        hideIfFlag: "false_union_accused",
+        endingId: "end_morning_tussock",
+        requiresAllFlags: ["personal_stake_guy", "ded_moore_cleared"],
+        hideIfFlags: ["false_union_accused", "finale_betrayed"],
         requiresCounters: [{ id: "cnt_clara_rescued_workers", gte: 5 }],
       },
     },
@@ -187,8 +192,12 @@ export const characters: ScenarioCharacter[] = [
       successBody: "Вы знаете, кто писал, и трофей остался при вас.",
       failTitle: "Слишком пристальный взгляд",
       failBody:
-        "Автор письма так и не подтверждён, либо трофей потерян до финала. Нужны были имя отправителя и вещь при себе.",
-      when: { requiresFlag: "nora_sender_found" },
+        "Автор письма так и не подтверждён, либо трофей потерян до финала. Нужны были имя отправителя, ставка у сосуда и утро без хора.",
+      when: {
+        endingId: "end_morning_tussock",
+        requiresAllFlags: ["personal_stake_nora", "nora_sender_found"],
+        hideIfFlags: ["finale_betrayed"],
+      },
     },
     lore: { baseId: "lotm", pathwayId: "hermit", sequenceRank: 9 },
   },
@@ -222,10 +231,11 @@ export const characters: ScenarioCharacter[] = [
       successBody: "Корона получила своё, а ваше имя не попало в газеты.",
       failTitle: "Раскрытый стряпчий",
       failBody:
-        "Тихой передачи реликвии не вышло, а контракт всё равно всплыл — или город запел раньше. Нужны были Камера + сигнал Гриву либо честный разрыв.",
+        "Тихой передачи реликвии не вышло, а контракт всё равно всплыл — или город запел раньше. Нужны были ставка у сосуда и сигнал Гриву — либо честный разрыв на утро.",
       when: {
         endingId: "end_hidden_price",
-        hideIfFlags: ["press_uncensored", "victor_betrayed_mi9"],
+        requiresAllFlags: ["personal_stake_victor"],
+        hideIfFlags: ["press_uncensored", "victor_betrayed_mi9", "finale_betrayed"],
       },
     },
     lore: { baseId: "lotm", pathwayId: "black_emperor", sequenceRank: 9 },
@@ -260,11 +270,11 @@ export const characters: ScenarioCharacter[] = [
       successBody: "Сироты спят без кошмаров, а хор ушёл под церковную печать.",
       failTitle: "Предатель тишины",
       failBody:
-        "Сирот не исцелили или хор ушёл не Церкви — либо тишина/хор забрали исход. Нужны были утро с печатью и спасённые сироты.",
+        "Сирот не исцелили или хор ушёл не Церкви — либо тишина/хор забрали исход. Нужны были ставка у сосуда, утро с печатью и спасённые сироты.",
       when: {
         endingId: "end_morning_tussock",
-        requiresFlag: "side4_orphans_cured",
-        hideIfFlag: "press_uncensored",
+        requiresAllFlags: ["personal_stake_martin", "side4_orphans_cured"],
+        hideIfFlags: ["press_uncensored", "finale_betrayed"],
       },
     },
     lore: { baseId: "lotm", pathwayId: "darkness", sequenceRank: 8 },

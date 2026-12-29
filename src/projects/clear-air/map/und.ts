@@ -335,7 +335,7 @@ export const und: Part = {
           label: "Личное · Сигнал Кларе / убежищу",
           reply: "Вы даёте пароль Мура. Из сухого свода отвечают — Клара и сменщики на счету.",
           requiresCharacterId: "char_guy",
-          setFlags: ["clara_found", "refuge_found"],
+          setFlags: ["personal_stake_guy", "clara_found", "refuge_found"],
           addCounters: [{ id: "cnt_clara_rescued_workers", by: 5 }],
           availabilityHint: "доступно Гаю: личная цель на вкладке «Дело»",
         },
@@ -344,7 +344,7 @@ export const und: Part = {
           label: "Личное · Закрепить Мерроу для суда",
           reply: "Вы оставляете у пульта копию ордера. Мерроу не уйдёт с Короной — его ждут в участке.",
           requiresCharacterId: "char_edith",
-          setFlags: ["merrow_saved"],
+          setFlags: ["personal_stake_edith", "merrow_saved"],
           availabilityHint: "доступно Эдит: личная цель на вкладке «Дело»",
         },
         {
@@ -352,7 +352,7 @@ export const und: Part = {
           label: "Личное · Отправить полосу в печать",
           reply: "Вы диктуете связному первые строки. Правда уходит в набор до того, как её похоронят.",
           requiresCharacterId: "char_arthur",
-          setFlags: ["press_clean_truth", "arthur_debt_cleared"],
+          setFlags: ["personal_stake_arthur", "press_clean_truth", "arthur_debt_cleared"],
           availabilityHint: "доступно Артуру: личная цель на вкладке «Дело»",
         },
         {
@@ -360,7 +360,7 @@ export const und: Part = {
           label: "Личное · Церковная печать вместо сделки",
           reply: "Вы вызываете Ночных ястребов: сироты уже под их крылом, хор не отдадут тишине.",
           requiresCharacterId: "char_martin",
-          setFlags: ["side4_orphans_cured"],
+          setFlags: ["personal_stake_martin", "side4_orphans_cured"],
           availabilityHint: "доступно Мартину: личная цель на вкладке «Дело»",
         },
         {
@@ -368,7 +368,7 @@ export const und: Part = {
           label: "Личное · Подтвердить контракт Гриву",
           reply: "Вы поднимаете мандат. Грив уже слышит — сигнал MI9 открыт.",
           requiresCharacterId: "char_victor",
-          setFlags: ["mi9_deal_active", "deal_struck"],
+          setFlags: ["personal_stake_victor", "mi9_deal_active", "deal_struck"],
           availabilityHint: "доступно Виктору: личная цель на вкладке «Дело»",
         },
         {
@@ -376,7 +376,8 @@ export const und: Part = {
           label: "Личное · Удержать линейку / Вайса",
           reply: "Вы проверяете, что синька не легла на Доску, а Вайс назван невиновным вслух.",
           requiresCharacterId: "char_lily",
-          setFlags: ["ded_weiss_innocent", "weiss_ruler_applied"],
+          // Stake only — innocence still needs the mid-game board/clinic trail.
+          setFlags: ["personal_stake_lily", "weiss_ruler_applied"],
           setNpcAttitude: { npcId: "npc_weiss", attitude: "restored_ally" },
           availabilityHint: "доступно Лили: личная цель на вкладке «Дело»",
         },
@@ -385,7 +386,7 @@ export const und: Part = {
           label: "Личное · Удержать запретный трофей",
           reply: "Вы прячете осколок/дневник глубже плаща. Автор письма вам уже ясен.",
           requiresCharacterId: "char_nora",
-          setFlags: ["nora_sender_found"],
+          setFlags: ["personal_stake_nora", "nora_sender_found"],
           availabilityHint: "доступно Норе: личная цель на вкладке «Дело»",
         },
       ],

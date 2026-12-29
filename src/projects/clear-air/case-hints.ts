@@ -16,7 +16,7 @@ const PACKS: Record<string, Pack> = {
         requiresVisitedAny: ["upp_clinic_lobby", "upp_clinic_ward", "fac_weiss_office", "fac_gates"],
       },
       {
-        text: "Если Вайс опомнится и обвинение спадёт, берегите свою тайну до утра над рекой — не торгуйтесь с тишиной внизу.",
+        text: "Когда обвинение с Вайса спадёт, у сосуда ещё нужно закрепить свою линию — и довести дело до утра, а не до чужой сделки.",
         requiresAnyFlags: ["ded_weiss_innocent", "weiss_ruler_applied"],
         requiresFinaleOpen: true,
       },
