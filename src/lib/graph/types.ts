@@ -38,6 +38,8 @@ export type GraphInspectable = FlagGate & {
   image?: string;
   item?: GrantItemSpec;
   grantState?: GrantStateSpec;
+  clearStateId?: string;
+  setNpcAttitude?: { npcId: string; attitude: string };
   requiresState?: string;
   /** Видно только тому, у кого эта способность пассивна или уже применена. */
   requiresAbilityId?: string;

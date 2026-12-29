@@ -174,9 +174,11 @@ export function PlayPage() {
       {topPopup ? (
         <PopupModal
           popup={topPopup}
+          queueLength={room.myPopups?.length ?? 1}
           onDismiss={() =>
             send({ t: "dismissPopup", clientId, popupId: topPopup.id })
           }
+          onDismissAll={() => send({ t: "dismissAllPopups", clientId })}
         />
       ) : null}
 
@@ -229,10 +231,13 @@ export function PlayPage() {
           room={room}
           onIntent={(intent) => send({ t: "intent", clientId, intent })}
           onInspect={(inspectId) =>
-            send({ t: "intent", clientId, intent: { type: "inspect", targetId: inspectId } })
+            send({ t: "inspect", clientId, targetId: inspectId })
           }
           onTalk={(npcId, optionId) =>
             send({ t: "talk", clientId, npcId, optionId })
+          }
+          onPresence={(presenceId) =>
+            send({ t: "openEncounter", clientId, presenceId })
           }
           onShare={(memoryId, to) => send({ t: "shareMemory", clientId, memoryId, to })}
           onClear={() => send({ t: "clearIntent", clientId })}

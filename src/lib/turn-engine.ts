@@ -9,6 +9,7 @@ import {
   type RuntimeNpcState,
 } from "./graph/runtime";
 import type { Clue, GateContext, GraphDocument } from "./graph/types";
+import { formatRouteHint, shortestPath } from "./graph/pathfind";
 import { gateOpen, pickLocationImage } from "./graph/types";
 import { newId } from "./ids";
 import { findAbility, getLoreBase } from "./lore/registry";
@@ -17,8 +18,11 @@ import type { TimelineRule } from "./scenario/compile";
 import type {
   ContentEffects,
   DeductionRule,
+  EncounterChoice,
   EndingRule,
   EndingWhen,
+  ProgressHintStage,
+  SecretObjective,
   WorldEventRule,
 } from "./scenario/effects";
 import type { ScenarioCharacter } from "./scenario/types";
@@ -28,6 +32,7 @@ import {
   serializeNpcRuntime,
 } from "./engine/npc-runtime";
 import { MAX_PARTY } from "@/projects/roster";
+import { clearAirCaseHints } from "@/projects/clear-air/case-hints";
 import type {
   ActionIntent,
   ActionOption,
@@ -36,6 +41,7 @@ import type {
   DeductionBoardView,
   EndingView,
   EncounterView,
+  FinaleProposalView,
   HostBoardView,
   InventoryItem,
   JournalEntry,
@@ -57,6 +63,36 @@ function roundsWord(n: number): string {
   if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return "хода";
   return "ходов";
 }
+
+const WOUND_CURE_HINT =
+  "Лечение: действие «Перевязать раны», шкафчик в заводском лазарете, перевязка у Бёрка в аптеке, либо 2 раунда покоя.";
+
+const FINALE_VOTE_ROUNDS = 2;
+
+const ITEM_LABELS_RU: Record<string, string> = {
+  item_lead_casket: "свинцовый саркофаг",
+  item_raw_meat_salt: "мясо и соль",
+  item_sewer_keys: "ключи Хозяина",
+  item_weiss_ruler: "латунная линейка Вайса",
+  item_mi9_warrant: "мандат MI9",
+  item_crane_journal: "дневник Крейн",
+  item_glass_shard: "осколок хора",
+};
+
+type FinaleProposal = {
+  presenceId: string;
+  choiceId: string;
+  proposedBy: string;
+  locationId: string;
+  label: string;
+  consequence: string;
+  votes: Map<string, "aye" | "nay" | "betray">;
+  openedRound: number;
+  deadlineRound: number;
+  source: "encounter" | "item";
+  itemId?: string;
+  useOnId?: string;
+};
 
 function intentKey(i: ActionIntent): string {
   switch (i.type) {
@@ -176,10 +212,18 @@ export class TurnEngine {
   private endingIds: string[] = [];
   private endingByClient = new Map<string, EndingView>();
   private pendingEncounter = new Map<string, EncounterView>();
+  private finaleProposal: FinaleProposal | null = null;
   private visitedOf = new Map<string, Set<string>>();
   private disconnected = new Set<string>();
   private skipped = new Set<string>();
   private gameEnded = false;
+  /** Last group sabotage — revealed on the ending screen. */
+  private lastBetrayal: {
+    clientId: string;
+    name: string;
+    role: string;
+    summary: string;
+  } | null = null;
   private boards = new Map<string, BoardSession>();
   private presentedDeductions: PresentedDeduction[] = [];
   private revealedClueIds = new Set<string>();
@@ -257,6 +301,15 @@ export class TurnEngine {
         name: c.name,
         givenName: c.givenName,
         blurb: c.blurb,
+        briefing: c.briefing || c.blurb,
+        personalGoal: c.secretObjective
+          ? {
+              title: c.secretObjective.title,
+              body: c.secretObjective.body,
+              // Progressive hint resolved per viewing client in characterOptionsFor.
+              progressHint: c.secretObjective.progressHint,
+            }
+          : undefined,
         pathway:
           path && seq ? `${path.nameRu} · C${seq.rank} · ${seq.nameRu}` : undefined,
         abilities,
@@ -358,6 +411,8 @@ export class TurnEngine {
     this.endingIds = [];
     this.endingByClient.clear();
     this.pendingEncounter.clear();
+    this.finaleProposal = null;
+    this.lastBetrayal = null;
     this.disconnected.clear();
     this.skipped.clear();
     this.gameEnded = false;
@@ -420,6 +475,8 @@ export class TurnEngine {
       intent.type === "board_conclude" ||
       intent.type === "use_item" ||
       intent.type === "encounter" ||
+      intent.type === "finale_vote" ||
+      intent.type === "bandage" ||
       intent.type === "give"
     ) {
       const r = this.resolveFreeAction(clientId, intent);
@@ -428,10 +485,41 @@ export class TurnEngine {
       this.emit();
       return { ok: true as const };
     }
+    if (intent.type === "share") {
+      const clue = (this.cluesOf.get(clientId) ?? []).find((c) => c.id === intent.clueId);
+      if (!clue) return { ok: false as const, error: "Действие недоступно: нет такой улики" };
+      const loc = this.locationOf.get(clientId);
+      if (!loc) return { ok: false as const, error: "Действие недоступно: вы нигде" };
+      const others = this.players().filter(
+        (s) => s.clientId !== clientId && this.locationOf.get(s.clientId) === loc,
+      );
+      if (!others.length)
+        return {
+          ok: false as const,
+          error: "Действие недоступно: рядом никого — покажите улику, когда кто-то будет в этой локации",
+        };
+      this.intents.set(clientId, intent);
+      this.emit();
+      if (this.activePlayers().every((s) => this.intents.has(s.clientId))) this.resolveRound();
+      return { ok: true as const };
+    }
     const ok = this.actionsFor(clientId).some(
       (a) => intentKey(a.intent) === intentKey(intent),
     );
-    if (!ok) return { ok: false as const, error: "Действие недоступно" };
+    if (!ok) {
+      if (this.pendingEncounter.get(clientId))
+        return { ok: false as const, error: "Действие недоступно: сначала завершите встречу" };
+      if (intent.type === "move")
+        return { ok: false as const, error: "Действие недоступно: этот путь закрыт или недоступен" };
+      if (intent.type === "inspect")
+        return {
+          ok: false as const,
+          error: "Действие недоступно: осмотр уже сделан или точку забрал другой игрок — ход не потрачен",
+        };
+      if (intent.type === "ability")
+        return { ok: false as const, error: "Действие недоступно: сила на перезарядке или условия не выполнены" };
+      return { ok: false as const, error: "Действие недоступно: сейчас нельзя" };
+    }
     if (intent.type === "ability") {
       const until = this.abilityCooldown.get(clientId)?.get(intent.abilityId);
       if (until != null && until >= this.round) {
@@ -463,8 +551,68 @@ export class TurnEngine {
     return { ok: true as const };
   }
 
+  /** Host closes the round by waiting for every seat that has not submitted. */
+  forcePassWaiting(hostId: string) {
+    if (hostId !== this.hostClientId) return { ok: false as const, error: "Только хост" };
+    if (this.phase !== "planning") return { ok: false as const, error: "Нельзя" };
+    for (const s of this.activePlayers()) {
+      if (this.intents.has(s.clientId)) continue;
+      this.intents.set(s.clientId, { type: "wait" });
+      this.skipped.add(s.clientId);
+    }
+    this.emit();
+    if (this.activePlayers().every((s) => this.intents.has(s.clientId))) this.resolveRound();
+    return { ok: true as const };
+  }
+
   skipPlayer(hostId: string, targetId: string) {
     return this.forcePass(hostId, targetId);
+  }
+
+  private itemUseNudged = new Set<string>();
+
+  /** Soft toast when a held item can be used here or on an NPC in scene. */
+  private nudgeItemUses(clientId: string) {
+    if (this.phase !== "planning" || this.gameEnded) return;
+    const loc = this.locationOf.get(clientId);
+    if (!loc) return;
+    const items = this.itemsOf.get(clientId) ?? [];
+    const ctx = this.gateCtx(clientId);
+    const hereNpcs = new Set((this.graph.locations[loc]?.npcs ?? []).map((n) => n.id));
+    for (const item of items) {
+      for (const use of item.useOn ?? []) {
+        if (!gateOpen(use, this.flags, ctx)) continue;
+        let ready = false;
+        let detail = "";
+        if (use.targetKind === "location" && use.targetId === loc) {
+          ready = true;
+          detail = `Здесь можно: «${use.label}».`;
+        } else if (use.targetKind === "npc" && use.targetId && hereNpcs.has(use.targetId)) {
+          ready = true;
+          detail = `Рядом тот, на кого действует «${use.label}».`;
+        } else if (use.targetKind === "location" && use.targetId) {
+          const exits = availableExits(this.graph, loc, this.flags, ctx);
+          if (exits.some((e) => e.to === use.targetId && !this.isLocationLocked(e.to))) {
+            const key = `adj:${clientId}:${item.id}:${use.id}:${use.targetId}`;
+            if (this.itemUseNudged.has(key)) continue;
+            this.itemUseNudged.add(key);
+            this.pushPopup(
+              clientId,
+              item.title,
+              `Рядом место для «${use.label}»: ${locationName(this.graph, use.targetId)}.`,
+              this.round,
+              item.imageUrl,
+            );
+          }
+          continue;
+        }
+        if (!ready) continue;
+        const key = `here:${clientId}:${item.id}:${use.id}:${loc}`;
+        if (this.itemUseNudged.has(key)) continue;
+        this.itemUseNudged.add(key);
+        this.pushPopup(clientId, item.title, detail, this.round, item.imageUrl);
+      }
+    }
   }
 
   clearIntent(clientId: string) {
@@ -482,6 +630,28 @@ export class TurnEngine {
     if (!seat?.characterId) return { ok: false as const, error: "Нужна роль" };
     if (intent.type === "inspect") this.resolveInspect(clientId, intent.targetId);
     else this.resolveTalk(clientId, intent.npcId, intent.optionId);
+    this.afterStateChange();
+    this.emit();
+    return { ok: true as const };
+  }
+
+  /** Re-open a choice encounter that is still gated open at the player's location. */
+  openEncounter(clientId: string, presenceId: string) {
+    if (this.phase !== "planning") return { ok: false as const, error: "Нельзя" };
+    const seat = this.seats.find((s) => s.clientId === clientId);
+    if (!seat?.characterId) return { ok: false as const, error: "Нужна роль" };
+    if (this.pendingEncounter.get(clientId)?.presenceId === presenceId)
+      return { ok: true as const };
+    const loc = this.locationOf.get(clientId);
+    if (!loc) return { ok: false as const, error: "Вы нигде" };
+    const presence = (this.graph.locations[loc]?.presences ?? []).find((p) => p.id === presenceId);
+    if (!presence) return { ok: false as const, error: "Нет встречи здесь" };
+    const ctx = this.gateCtx(clientId);
+    if (!gateOpen(presence, this.flags, ctx))
+      return { ok: false as const, error: "Встреча сейчас недоступна" };
+    this.setPendingEncounterFromPresence(clientId, presence);
+    const view = this.pendingEncounter.get(clientId)!;
+    this.pushPopup(clientId, presence.title, view.body, this.round, undefined, "encounter");
     this.afterStateChange();
     this.emit();
     return { ok: true as const };
@@ -530,6 +700,12 @@ export class TurnEngine {
       clientId,
       list.filter((p) => p.id !== popupId),
     );
+    this.emit();
+    return { ok: true as const };
+  }
+
+  dismissAllPopups(clientId: string) {
+    this.popupsOf.set(clientId, []);
     this.emit();
     return { ok: true as const };
   }
@@ -699,8 +875,15 @@ export class TurnEngine {
     imageUrl?: string,
     kind?: "talk" | "ending" | "encounter",
   ) {
+    const notice = { id: newId(), title, body, round, imageUrl, kind };
+    if (kind === "ending") {
+      // Finale must not sit under talk/encounter sheets — clear queue and pending UI.
+      this.popupsOf.set(clientId, [notice]);
+      this.pendingEncounter.delete(clientId);
+      return;
+    }
     const list = this.popupsOf.get(clientId) ?? [];
-    list.push({ id: newId(), title, body, round, imageUrl, kind });
+    list.push(notice);
     this.popupsOf.set(clientId, list);
   }
 
@@ -776,7 +959,7 @@ export class TurnEngine {
         this.pushPopup(
           s.clientId,
           rule.title || `Ход ${round}`,
-          rule.body || "",
+          this.withUnlockRoute(rule.body || "", rule.unlockLocationId),
           round,
         );
       }
@@ -816,6 +999,7 @@ export class TurnEngine {
         this.lastResultOf.set(s.clientId, `Вы в локации: ${name}`);
         this.firePresences(s.clientId, intent.toLocationId, "enter");
         this.fireReactions(s.clientId, "enter");
+        this.nudgeItemUses(s.clientId);
       }
     }
     for (const s of this.activePlayers()) {
@@ -845,6 +1029,7 @@ export class TurnEngine {
     this.intents.clear();
     const closed = this.round;
     this.round += 1;
+    this.tryResolveFinaleProposal();
     this.expireStatuses();
     for (const [, map] of this.abilityCooldown) {
       for (const [aid, until] of [...map.entries()]) {
@@ -937,7 +1122,22 @@ export class TurnEngine {
     }
     if (clientId && fx.grantState) {
       const blocks = fx.grantState.blocks ?? defaultBlocks(fx.grantState.kind);
-      this.addState(clientId, { ...fx.grantState, kind: fx.grantState.kind ?? "mark", blocks });
+      const kind = fx.grantState.kind ?? "mark";
+      let body = fx.grantState.body;
+      let untilRound = fx.grantState.untilRound;
+      if (kind === "wounded") {
+        if (!untilRound) untilRound = this.round + 2;
+        if (!/лечен|перевяз|лазарет|аптек/i.test(body)) {
+          body = `${body} ${WOUND_CURE_HINT}`.trim();
+        }
+      }
+      this.addState(clientId, {
+        ...fx.grantState,
+        kind,
+        body,
+        blocks,
+        untilRound,
+      });
     }
     if (clientId && fx.clearStateId) this.clearStatus(clientId, fx.clearStateId);
     if (fx.unlockLocationId) {
@@ -1055,6 +1255,9 @@ export class TurnEngine {
         (p) => p.deductionId === when.presentedDeductionBySelf && p.byClientId === clientId,
       )) return false;
     }
+    if (when.presentedAnyBySelf && clientId) {
+      if (!this.presentedDeductions.some((p) => p.byClientId === clientId)) return false;
+    }
     if (when.presentedDeductionBy) {
       if (!this.presentedDeductions.some(
         (p) =>
@@ -1169,7 +1372,12 @@ export class TurnEngine {
           body: rule.body || "",
           source: "Событие",
         });
-        this.pushPopup(s.clientId, rule.title, rule.body || "", this.round);
+        this.pushPopup(
+          s.clientId,
+          rule.title,
+          this.withUnlockRoute(rule.body || "", rule.unlockLocationId),
+          this.round,
+        );
       }
       if (rule.scope === "all") this.lastPublicEvent = rule.title;
     }
@@ -1212,19 +1420,30 @@ export class TurnEngine {
             };
           }
         }
+        const betrayal = this.lastBetrayal
+          ? {
+              name: this.lastBetrayal.name,
+              role: this.lastBetrayal.role,
+              summary: this.lastBetrayal.summary,
+            }
+          : null;
+        const bodyWithBetrayal = betrayal
+          ? `${ending.body}\n\nПозже стало ясно: план сорвала ${betrayal.name} (${betrayal.role}). ${betrayal.summary}`
+          : ending.body;
         const view: EndingView = {
           id: ending.id,
           title: ending.title,
-          body: ending.body,
+          body: bodyWithBetrayal,
           personal,
           stopGame: ending.stopGame,
+          betrayal,
         };
         this.endingByClient.set(s.clientId, view);
-        this.pushPopup(s.clientId, ending.title, ending.body, this.round, undefined, "ending");
+        this.pushPopup(s.clientId, ending.title, bodyWithBetrayal, this.round, undefined, "ending");
         this.addMemory(s.clientId, {
           id: `ending:${ending.id}`,
           title: ending.title,
-          body: ending.body,
+          body: bodyWithBetrayal,
           source: "Финал",
         });
         if (personal) {
@@ -1235,10 +1454,21 @@ export class TurnEngine {
             source: "Личный исход",
           });
         }
+        if (betrayal) {
+          this.addMemory(s.clientId, {
+            id: `ending:${ending.id}:betrayal`,
+            title: "Кто сорвал план",
+            body: `${betrayal.name} (${betrayal.role}). ${betrayal.summary}`,
+            source: "Финал",
+          });
+        }
       }
       if (ending.stopGame) {
         this.gameEnded = true;
         this.phase = "ended";
+        this.pendingEncounter.clear();
+        this.finaleProposal = null;
+        this.intents.clear();
       }
       break;
     }
@@ -1254,6 +1484,8 @@ export class TurnEngine {
       | { type: "board_conclude" }
       | { type: "use_item" }
       | { type: "encounter" }
+      | { type: "finale_vote" }
+      | { type: "bandage" }
       | { type: "give" }
     >,
   ) {
@@ -1263,6 +1495,8 @@ export class TurnEngine {
     if (intent.type === "board_conclude") return this.presentDeduction(clientId, intent.deductionId);
     if (intent.type === "use_item") return this.resolveUseItem(clientId, intent.itemId, intent.useOnId, intent.targetId);
     if (intent.type === "encounter") return this.resolveEncounterChoice(clientId, intent.presenceId, intent.choiceId);
+    if (intent.type === "finale_vote") return this.resolveFinaleVote(clientId, intent.vote);
+    if (intent.type === "bandage") return this.resolveBandage(clientId);
     if (intent.type === "give") {
       const loc = this.locationOf.get(clientId);
       if (!loc || this.locationOf.get(intent.toClientId) !== loc)
@@ -1275,9 +1509,435 @@ export class TurnEngine {
     return { ok: false as const, error: "Нельзя" };
   }
 
+  private endingTriggerFlags(flags?: string[]) {
+    return (flags ?? []).filter((f) => f.startsWith("end_trigger_"));
+  }
+
+  private buildEncounterChoiceViews(
+    presence: { choices?: EncounterChoice[]; title: string; body: string; id: string },
+    clientId: string,
+  ): EncounterView["choices"] {
+    const ctx = this.gateCtx(clientId);
+    const out: EncounterView["choices"] = [];
+    for (const c of presence.choices ?? []) {
+      const hidden =
+        (c.hideIfFlag && this.flags[c.hideIfFlag]) ||
+        (c.hideIfFlags?.some((f) => this.flags[f]) ?? false);
+      if (hidden) continue;
+      // Role-only finale actions: hide from other seats (not just lock).
+      if (c.requiresCharacterId && ctx.characterId !== c.requiresCharacterId) continue;
+      const open = gateOpen(c, this.flags, ctx);
+      const interesting =
+        Boolean(c.availabilityHint) ||
+        /финал|попытка|саркофаг|сигнал|бой|сломить|скоб|башн|насосн|личн/i.test(c.label);
+      if (open) {
+        out.push({
+          id: c.id,
+          label: c.label,
+          availabilityHint: c.availabilityHint,
+        });
+        continue;
+      }
+      if (!interesting) continue;
+      let lockHint = "недоступно вам сейчас";
+      if (c.requiresItemId && !(ctx.itemIds?.has(c.requiresItemId))) {
+        const itemName =
+          ITEM_LABELS_RU[c.requiresItemId] ??
+          c.requiresItemId.replace(/^item_/, "").replace(/_/g, " ");
+        lockHint = `недоступно: нужен предмет «${itemName}» (ищите у Холт в лавке «Улей» / на верстаке)`;
+      } else if (c.requiresAllFlags?.includes("ded_choir_truth_known") && !this.flags.ded_choir_truth_known) {
+        lockHint = "недоступно: нужен вывод о правде хора на Доске";
+      } else if (c.requiresFlag === "mi9_deal_active" && !this.flags.mi9_deal_active) {
+        lockHint = "недоступно: нужен договор с MI9 (трактир / Грив)";
+      } else if (
+        (c.requiresFlag === "crane_neutralized" ||
+          c.requiresAllFlags?.includes("crane_neutralized")) &&
+        !this.flags.crane_neutralized
+      ) {
+        lockHint = "недоступно: сначала обезвредьте Крейн (бой / правда плит)";
+      } else if (c.requiresFlag === "false_choir_trusted" && !this.flags.false_choir_trusted) {
+        lockHint = "недоступно: нужно сначала поверить видению хора";
+      } else if (c.requiresAllFlags?.includes("node1_tower_disabled") && !this.flags.node1_tower_disabled) {
+        lockHint = "недоступно: сначала стравите Башню в Червуде";
+      } else if (c.availabilityHint) {
+        lockHint = `недоступно: условие — ${c.availabilityHint.replace(/^доступно[,:]?\s*(потому что\s*)?/i, "")}`;
+      }
+      out.push({
+        id: c.id,
+        label: c.label,
+        locked: true,
+        lockHint,
+        availabilityHint: c.availabilityHint,
+      });
+    }
+    if (!out.some((c) => c.id === "__flee")) {
+      out.push({ id: "__flee", label: "Отойти" });
+    }
+    return out;
+  }
+
+  private setPendingEncounterFromPresence(
+    clientId: string,
+    presence: { id: string; title: string; body: string; choices?: EncounterChoice[] },
+  ) {
+    const choices = this.buildEncounterChoiceViews(presence, clientId);
+    const openOnly = choices.filter((c) => !c.locked);
+    const blockedHint =
+      openOnly.length === 1 && openOnly[0]?.id === "__flee"
+        ? " Сейчас нет подходящего действия — отойдите или вернитесь с нужным предметом / ролью."
+        : "";
+    const lockedNote = choices.some((c) => c.locked)
+      ? " Серые кнопки видны, но закрыты — подпись объясняет, чего не хватает."
+      : "";
+    this.pendingEncounter.set(clientId, {
+      presenceId: presence.id,
+      title: presence.title,
+      body: presence.body + blockedHint + lockedNote,
+      choices,
+    });
+  }
+
+  private refreshEncounterForLocation(locationId: string, presenceId: string) {
+    const presence = this.findPresence(presenceId)?.presence;
+    if (!presence) return;
+    for (const s of this.players()) {
+      if (this.locationOf.get(s.clientId) !== locationId) continue;
+      if (this.isEliminated(s.clientId)) continue;
+      this.setPendingEncounterFromPresence(s.clientId, presence);
+    }
+  }
+
+  private beginFinaleProposal(
+    clientId: string,
+    opts: {
+      presenceId: string;
+      choiceId: string;
+      locationId: string;
+      label: string;
+      consequence: string;
+      source: "encounter" | "item";
+      itemId?: string;
+      useOnId?: string;
+    },
+  ) {
+    if (this.finaleProposal) {
+      return { ok: false as const, error: "Уже идёт групповое решение — дождитесь голосов" };
+    }
+    const present = this.players().filter((s) => this.locationOf.get(s.clientId) === opts.locationId);
+    this.pendingEncounter.clear();
+    this.finaleProposal = {
+      presenceId: opts.presenceId,
+      choiceId: opts.choiceId,
+      proposedBy: clientId,
+      locationId: opts.locationId,
+      label: opts.label,
+      consequence: opts.consequence,
+      votes: new Map([[clientId, "aye"]]),
+      openedRound: this.round,
+      deadlineRound: this.round + FINALE_VOTE_ROUNDS,
+      source: opts.source,
+      itemId: opts.itemId,
+      useOnId: opts.useOnId,
+    };
+    const proposer = this.seats.find((s) => s.clientId === clientId)?.displayName ?? "Игрок";
+    const locName = locationName(this.graph, opts.locationId);
+    const n = Math.max(1, present.length);
+    for (const s of this.players()) {
+      const here = this.locationOf.get(s.clientId) === opts.locationId;
+      const body = here
+        ? `${proposer} предлагает: «${opts.label}». ${opts.consequence}\n\nПравило: нужно единогласие всех присутствующих в «${locName}» (${n} из ${n} «за»). «Против» блокирует. «Предать» срывает предложение и может подменить исход. У остальных ~${FINALE_VOTE_ROUNDS} раунд, чтобы подойти. По таймауту без единогласия предложение отклоняется.`
+        : `${proposer} запускает финальное решение в «${locName}»: «${opts.label}». Успейте подойти: голосуют только те, кто на месте; нужно единогласие присутствующих.`;
+      this.pushPopup(s.clientId, "Групповой финал", body, this.round);
+    }
+    this.lastResultOf.set(clientId, `Предложено группе: ${opts.label}`);
+    if (present.length <= 1) {
+      this.flags[`finale_solo_pending:${opts.choiceId}`] = true;
+      this.pushPopup(
+        clientId,
+        "Подтверждение",
+        "Вы одни на месте. Нажмите «Подтвердить за группу» ещё раз, чтобы закрыть дело — или «Против» / «Предать», чтобы отменить.",
+        this.round,
+      );
+    } else {
+      this.tryResolveFinaleProposal();
+    }
+    return { ok: true as const };
+  }
+
+  private resolveFinaleVote(clientId: string, vote: "aye" | "nay" | "betray") {
+    const prop = this.finaleProposal;
+    if (!prop) return { ok: false as const, error: "Нет голосования" };
+    const at = this.locationOf.get(clientId);
+    if (at !== prop.locationId) {
+      return {
+        ok: false as const,
+        error: `Голосовать можно только в «${locationName(this.graph, prop.locationId)}» — успейте подойти`,
+      };
+    }
+    const presentCount = this.players().filter(
+      (s) => this.locationOf.get(s.clientId) === prop.locationId && !this.isEliminated(s.clientId),
+    ).length;
+    // Solo: propose already cast aye — second aye is explicit confirm.
+    if (
+      presentCount === 1 &&
+      vote === "aye" &&
+      prop.votes.get(clientId) === "aye" &&
+      this.flags[`finale_solo_pending:${prop.choiceId}`]
+    ) {
+      this.flags[`finale_solo_confirm:${prop.choiceId}`] = true;
+    }
+    prop.votes.set(clientId, vote);
+    if (vote === "betray") {
+      const ch = this.seats.find((s) => s.clientId === clientId)?.characterId;
+      if (ch) this.flags[`finale_betray_${ch}`] = true;
+      if (ch === "char_victor") this.flags.victor_betrayed_mi9 = true;
+      if (ch === "char_martin" && prop.choiceId === "silence") {
+        this.flags.martin_opposed_silence = true;
+      }
+      // Immediate sabotage: betrayal always breaks the current proposal.
+      this.lastResultOf.set(clientId, "Голос: предательство — предложение сорвано");
+      this.resolveBetrayalSabotage(prop, clientId);
+      return { ok: true as const };
+    }
+    const label = vote === "aye" ? "за" : "против";
+    this.lastResultOf.set(clientId, `Голос: ${label}`);
+    this.tryResolveFinaleProposal();
+    return { ok: true as const };
+  }
+
+  /** Betrayal vetoes the proposal and may force an alternate costly outcome. */
+  private resolveBetrayalSabotage(prop: FinaleProposal, betrayerId: string) {
+    const betrayer = this.seats.find((s) => s.clientId === betrayerId);
+    const ch = betrayer?.characterId ? this.charById(betrayer.characterId) : null;
+    const name = ch?.givenName || betrayer?.displayName || "Кто-то";
+    const role = ch?.name || "неизвестная роль";
+    this.flags.finale_betrayed = true;
+    // In-world explanation for the table (what failed) — identity named on the ending screen.
+    let world =
+      "План у сосуда сорвался: в решающий миг кто-то из присутствующих пошёл против общего решения. Предложение снято — нужно выбрать снова.";
+    let summary = `План «${prop.label}» сорван саботажем у сосуда.`;
+    if (prop.choiceId === "silence" || prop.choiceId === "seal_choir") {
+      this.flags.end_trigger_blast = true;
+      this.flags.silence_vetoed = true;
+      world =
+        "План у сосуда сорвался: вместо тихого договора главный контур рвануло с грохотом. Сеть замолчала ценой взрыва на насосной — это уже не та сделка, о которой говорили.";
+      summary =
+        "Вместо сделки с тишиной сеть оборвали взрывом на насосной — город спасён дорогой ценой.";
+    } else if (prop.choiceId === "mi9") {
+      this.flags.victor_betrayed_mi9 = true;
+      this.clearFlags(["end_trigger_mi9"]);
+      world =
+        "План у сосуда сорвался: сигнал, который должен был вызвать чужой отряд, оборвали изнутри. Корона этим ходом сосуд не забирает — ищите другой путь.";
+      summary = "Сигнал Короны сорван изнутри группы.";
+    } else if (prop.choiceId === "seal" || prop.source === "item") {
+      this.clearFlags(["end_trigger_morning"]);
+      world =
+        "План у сосуда сорвался: крышка не села — кто-то помешал запечатать сосуд в решающий миг. Можно попробовать снова или выбрать другой путь.";
+      summary = "Запечатывание сорвано саботажем у сосуда.";
+    }
+    this.lastBetrayal = { clientId: betrayerId, name, role, summary };
+    for (const s of this.players()) {
+      this.pushPopup(s.clientId, "План сорвался", world, this.round);
+      this.addMemory(s.clientId, {
+        id: `finale:betray:${prop.choiceId}:${this.round}`,
+        title: "План сорвался",
+        body: world,
+        source: "Групповой финал",
+      });
+    }
+    this.finaleProposal = null;
+    delete this.flags[`finale_solo_pending:${prop.choiceId}`];
+    delete this.flags[`finale_solo_confirm:${prop.choiceId}`];
+    this.pendingEncounter.clear();
+  }
+
+  private tryResolveFinaleProposal() {
+    const prop = this.finaleProposal;
+    if (!prop || this.gameEnded) return;
+    const present = this.players().filter(
+      (s) => this.locationOf.get(s.clientId) === prop.locationId && !this.isEliminated(s.clientId),
+    );
+    if (!present.length) {
+      this.finaleProposal = null;
+      return;
+    }
+    const ayes = present.filter((s) => prop.votes.get(s.clientId) === "aye");
+    const nays = present.filter((s) => prop.votes.get(s.clientId) === "nay");
+    const betrays = present.filter((s) => prop.votes.get(s.clientId) === "betray");
+    const allVoted = present.every((s) => prop.votes.has(s.clientId));
+    const unanimousAye = present.every((s) => prop.votes.get(s.clientId) === "aye");
+    const timedOut = this.round > prop.deadlineRound;
+    const soloOk =
+      present.length === 1 && Boolean(this.flags[`finale_solo_confirm:${prop.choiceId}`]);
+
+    // Unanimous consent of those present (matches «согласие всех» on the card).
+    const pass = present.length === 1 ? soloOk : allVoted && unanimousAye;
+
+    const fail =
+      betrays.length > 0 ||
+      (allVoted && !unanimousAye) ||
+      (timedOut && !unanimousAye) ||
+      (present.length === 1 && prop.votes.get(present[0]!.clientId) === "nay");
+
+    if (betrays.length > 0) {
+      this.resolveBetrayalSabotage(prop, betrays[0]!.clientId);
+      return;
+    }
+
+    if (fail) {
+      const nayNames = nays.map((s) => {
+        const ch = s.characterId ? this.charById(s.characterId) : null;
+        const who = ch?.givenName || s.displayName;
+        const role = ch?.name;
+        return role ? `${who} (${role})` : who;
+      });
+      const againstLine = nayNames.length
+        ? ` Против: ${nayNames.join(", ")}.`
+        : timedOut
+          ? " Время вышло без полного «за»."
+          : "";
+      for (const s of this.players()) {
+        this.pushPopup(
+          s.clientId,
+          "Решение отклонено",
+          `Нет единогласия по «${prop.label}» (${ayes.length} за / ${nays.length} против из ${present.length} на месте).${againstLine} Предложение снято — можно выбрать другой финал.`,
+          this.round,
+        );
+      }
+      this.finaleProposal = null;
+      delete this.flags[`finale_solo_pending:${prop.choiceId}`];
+      delete this.flags[`finale_solo_confirm:${prop.choiceId}`];
+      return;
+    }
+
+    if (!pass) return;
+    this.applyFinaleProposal(prop);
+  }
+
+  private applyFinaleProposal(prop: FinaleProposal) {
+    const actor = prop.proposedBy;
+    if (prop.source === "encounter") {
+      const found = this.findPresence(prop.presenceId);
+      const choice = found?.presence.choices?.find((c) => c.id === prop.choiceId);
+      if (!choice) {
+        this.finaleProposal = null;
+        return;
+      }
+      this.applyContentEffects(actor, choice);
+      if (choice.consumeItem && choice.requiresItemId) {
+        this.itemsOf.set(
+          actor,
+          (this.itemsOf.get(actor) ?? []).filter((i) => i.id !== choice.requiresItemId),
+        );
+      }
+      for (const s of this.players()) {
+        this.pushPopup(s.clientId, found?.presence.title ?? "Финал", choice.reply, this.round);
+        this.addMemory(s.clientId, {
+          id: `enc:${prop.presenceId}:${prop.choiceId}:group`,
+          title: found?.presence.title ?? "Финал",
+          body: choice.reply,
+          source: "Групповой финал",
+        });
+      }
+    } else if (prop.source === "item" && prop.itemId && prop.useOnId) {
+      const item = (this.itemsOf.get(actor) ?? []).find((i) => i.id === prop.itemId);
+      const use = item?.useOn?.find((u) => u.id === prop.useOnId);
+      if (item && use) {
+        this.applyContentEffects(actor, {
+          setFlags: use.setFlags,
+          clearFlags: use.clearFlags,
+          addCounters: use.addCounters,
+          setCounters: use.setCounters,
+          grantClue: use.grantClue,
+          grantItem: use.grantItem,
+          grantState: use.grantState,
+          clearStateId: use.clearStateId,
+          setNpcAttitude: use.setNpcAttitude,
+          moveNpcTo: use.moveNpcTo,
+          unlockLocationId: use.unlockLocationId,
+        });
+        if (use.consume || item.consumable) {
+          this.itemsOf.set(
+            actor,
+            (this.itemsOf.get(actor) ?? []).filter((i) => i.id !== prop.itemId),
+          );
+        }
+        for (const s of this.players()) {
+          this.pushPopup(s.clientId, use.outcomeTitle, use.outcomeBody, this.round);
+        }
+      }
+    }
+    this.finaleProposal = null;
+    delete this.flags[`finale_solo_pending:${prop.choiceId}`];
+    delete this.flags[`finale_solo_confirm:${prop.choiceId}`];
+    this.pendingEncounter.clear();
+  }
+
+  private resolveBandage(clientId: string) {
+    const bag = this.statesOf.get(clientId) ?? [];
+    const wound = bag.find((s) => s.kind === "wounded" || s.id === "wounded");
+    if (!wound) return { ok: false as const, error: "Вы не ранены" };
+    this.clearStatus(clientId, wound.id);
+    this.clearStatus(clientId, undefined, "wounded");
+    this.pushPopup(
+      clientId,
+      "Перевязка",
+      "Вы туго стягиваете бинт. Хромать можно снова — хотя плечо ноет.",
+      this.round,
+    );
+    this.lastResultOf.set(clientId, "Раны перевязаны.");
+    return { ok: true as const };
+  }
+
+  private finaleProposalView(clientId: string): FinaleProposalView | null {
+    const prop = this.finaleProposal;
+    if (!prop || this.gameEnded) return null;
+    const present = this.players().filter(
+      (s) => this.locationOf.get(s.clientId) === prop.locationId && !this.isEliminated(s.clientId),
+    );
+    const presentIds = new Set(present.map((s) => s.clientId));
+    const proposer = this.seats.find((s) => s.clientId === prop.proposedBy);
+    const roundsLeft = Math.max(0, prop.deadlineRound - this.round + 1);
+    const ayesCount = present.filter((s) => prop.votes.get(s.clientId) === "aye").length;
+    const naysCount = present.filter((s) => prop.votes.get(s.clientId) === "nay").length;
+    const betrayCount = present.filter((s) => prop.votes.get(s.clientId) === "betray").length;
+    const ayesNeeded = Math.max(1, present.length);
+    return {
+      presenceId: prop.presenceId,
+      choiceId: prop.choiceId,
+      label: prop.label,
+      consequence: prop.consequence,
+      proposedByName: proposer?.displayName ?? "Игрок",
+      locationName: locationName(this.graph, prop.locationId),
+      ruleText: `Единогласие присутствующих: нужно ${ayesNeeded} «за» из ${ayesNeeded} на месте. «Против» блокирует. «Предать» срывает план и может подменить исход.`,
+      ayesNeeded,
+      ayesCount,
+      naysCount,
+      betrayCount,
+      roundsLeft,
+      timeoutRule:
+        "По таймауту без полного единогласия предложение отклоняется (не проходит большинством).",
+      presentNames: present.map((s) => {
+        const ch = s.characterId ? this.charById(s.characterId) : null;
+        return ch?.givenName || s.displayName;
+      }),
+      votes: this.players().map((s) => {
+        const ch = s.characterId ? this.charById(s.characterId) : null;
+        return {
+          name: ch?.givenName || s.displayName,
+          vote: prop.votes.get(s.clientId) ?? null,
+          here: presentIds.has(s.clientId),
+        };
+      }),
+      myVote: prop.votes.get(clientId) ?? null,
+      canVote: presentIds.has(clientId),
+    };
+  }
+
   openBoard(clientId: string) {
     const loc = this.locationOf.get(clientId);
     if (!loc) return { ok: false as const, error: "Вы нигде" };
+    this.flags.board_ever_opened = true;
     let board = this.boards.get(loc);
     if (!board) {
       board = { locationId: loc, active: true, participantIds: new Set(), clues: [], log: [] };
@@ -1402,20 +2062,38 @@ export class TurnEngine {
       round: this.round,
       text: `${name} предложил вывод «${ded.title}».`,
     });
+    const consequenceParts: string[] = [];
+    if (!refuted && ded.playerConsequence) consequenceParts.push(ded.playerConsequence);
+    if (!refuted && ded.unlockLocationId) {
+      const locName = locationName(this.graph, ded.unlockLocationId);
+      const route = this.routeHintForUnlock(ded.unlockLocationId);
+      consequenceParts.push(
+        route
+          ? `Открыто место: «${locName}». ${route}`
+          : `Открыто место: «${locName}».`,
+      );
+    }
+    if (!refuted && ded.setNpcAttitude) {
+      consequenceParts.push("Кто-то из знакомых смотрит на вас иначе — стоит снова заговорить.");
+    }
+    const consequence = consequenceParts.join(" ");
+
     for (const pid of board.participantIds) {
       // Only same-location participants receive the conclusion
       if (this.locationOf.get(pid) !== loc) continue;
-      this.pushPopup(pid, ded.title, resultText, this.round);
+      const nudge = this.personalGoalNudge(pid, ded);
+      const body = [resultText, consequence, nudge].filter(Boolean).join("\n\n");
+      this.pushPopup(pid, ded.title, body, this.round);
       this.addMemory(pid, {
         id: `deduction:${ded.id}:${this.round}`,
         title: ded.title,
-        body: resultText,
+        body,
         source: name,
       });
       if (!refuted && ded.grantClue) this.addClue(pid, ded.grantClue);
       if (refuted && ded.refutationEffects?.grantClue) this.addClue(pid, ded.refutationEffects.grantClue);
     }
-    this.lastResultOf.set(clientId, resultText);
+    this.lastResultOf.set(clientId, [resultText, consequence].filter(Boolean).join("\n\n"));
     // truth never shown
     return { ok: true as const };
   }
@@ -1435,11 +2113,32 @@ export class TurnEngine {
     if (!gateOpen(use, this.flags, this.gateCtx(clientId)))
       return { ok: false as const, error: "Условия не выполнены" };
     const loc = this.locationOf.get(clientId);
-    if (use.targetKind === "location") {
-      const tid = use.targetId ?? targetId ?? loc;
-      if (tid !== (use.targetId ?? tid)) return { ok: false as const, error: "Не та локация" };
-      if (use.targetId && use.targetId !== loc && use.targetId !== tid)
-        return { ok: false as const, error: "Не та локация" };
+    if (use.targetKind === "location" && use.targetId) {
+      if (loc !== use.targetId)
+        return {
+          ok: false as const,
+          error: `Действие недоступно: используйте в локации «${locationName(this.graph, use.targetId)}»`,
+        };
+    }
+    if (use.targetKind === "npc" && use.targetId) {
+      const here = (this.graph.locations[loc ?? ""]?.npcs ?? []).some((n) => n.id === use.targetId);
+      if (!here)
+        return {
+          ok: false as const,
+          error: "Действие недоступно: нужный человек не в этой локации",
+        };
+    }
+    if (this.endingTriggerFlags(use.setFlags).length) {
+      return this.beginFinaleProposal(clientId, {
+        presenceId: `__item:${itemId}`,
+        choiceId: useOnId,
+        locationId: loc ?? "",
+        label: use.label,
+        consequence: use.outcomeBody,
+        source: "item",
+        itemId,
+        useOnId,
+      });
     }
     this.applyContentEffects(clientId, {
       setFlags: use.setFlags,
@@ -1447,7 +2146,11 @@ export class TurnEngine {
       addCounters: use.addCounters,
       setCounters: use.setCounters,
       grantClue: use.grantClue,
+      grantItem: use.grantItem,
       grantState: use.grantState,
+      clearStateId: use.clearStateId,
+      setNpcAttitude: use.setNpcAttitude,
+      moveNpcTo: use.moveNpcTo,
       unlockLocationId: use.unlockLocationId,
     });
     if (use.consume || item.consumable) {
@@ -1456,7 +2159,12 @@ export class TurnEngine {
         (this.itemsOf.get(clientId) ?? []).filter((i) => i.id !== itemId),
       );
     }
-    this.pushPopup(clientId, use.outcomeTitle, use.outcomeBody, this.round);
+    this.pushPopup(
+      clientId,
+      use.outcomeTitle,
+      this.withUnlockRoute(use.outcomeBody, use.unlockLocationId),
+      this.round,
+    );
     this.addMemory(clientId, {
       id: `use:${itemId}:${useOnId}`,
       title: use.outcomeTitle,
@@ -1467,22 +2175,67 @@ export class TurnEngine {
     return { ok: true as const };
   }
 
+  private findPresence(presenceId: string) {
+    for (const loc of Object.values(this.graph.locations)) {
+      const hit = (loc.presences ?? []).find((p) => p.id === presenceId);
+      if (hit) return { presence: hit, locationId: loc.id };
+    }
+    return null;
+  }
+
   private resolveEncounterChoice(clientId: string, presenceId: string, choiceId: string) {
     const pending = this.pendingEncounter.get(clientId);
     if (!pending || pending.presenceId !== presenceId)
       return { ok: false as const, error: "Нет встречи" };
-    const loc = this.locationOf.get(clientId);
-    const presence = loc
-      ? (this.graph.locations[loc]?.presences ?? []).find((p) => p.id === presenceId)
-      : undefined;
+    const locked = pending.choices.find((c) => c.id === choiceId)?.locked;
+    if (locked) {
+      const hint = pending.choices.find((c) => c.id === choiceId)?.lockHint;
+      return { ok: false as const, error: hint || "Этот выбор пока закрыт" };
+    }
+    const found = this.findPresence(presenceId);
+    const presence = found?.presence;
+    // Built-in flee when author left no open choices, or player picks __flee.
+    if (choiceId === "__flee") {
+      this.pendingEncounter.delete(clientId);
+      const reply = "Вы осторожно отступаете, не ввязываясь.";
+      this.pushPopup(clientId, presence?.title ?? pending.title, reply, this.round);
+      this.lastResultOf.set(clientId, reply);
+      return { ok: true as const };
+    }
     const choice = presence?.choices?.find((c) => c.id === choiceId);
-    if (!choice) return { ok: false as const, error: "Нет выбора" };
-    if (!gateOpen(choice, this.flags, this.gateCtx(clientId)))
-      return { ok: false as const, error: "Нельзя" };
+    if (!choice) {
+      return {
+        ok: false as const,
+        error: presence
+          ? "Этот выбор больше недоступен"
+          : "Встреча устарела — отойдите или обновите сцену",
+      };
+    }
+    const ctx = this.gateCtx(clientId);
+    if (!gateOpen(choice, this.flags, ctx)) {
+      if (choice.requiresItemId && !ctx.itemIds?.has(choice.requiresItemId))
+        return { ok: false as const, error: "Нужен подходящий предмет" };
+      if (choice.requiresCharacterId && ctx.characterId !== choice.requiresCharacterId)
+        return { ok: false as const, error: "Это действие доступно другой роли" };
+      return { ok: false as const, error: "Условия для этого выбора не выполнены" };
+    }
     if (choice.requiresItemId) {
       if (!(this.itemsOf.get(clientId) ?? []).some((i) => i.id === choice.requiresItemId))
-        return { ok: false as const, error: "Нужен предмет" };
+        return { ok: false as const, error: "Нужен подходящий предмет" };
     }
+
+    if (this.endingTriggerFlags(choice.setFlags).length) {
+      this.pendingEncounter.delete(clientId);
+      return this.beginFinaleProposal(clientId, {
+        presenceId,
+        choiceId,
+        locationId: found?.locationId ?? this.locationOf.get(clientId) ?? "",
+        label: choice.label,
+        consequence: choice.reply,
+        source: "encounter",
+      });
+    }
+
     this.applyContentEffects(clientId, choice);
     if (choice.consumeItem && choice.requiresItemId) {
       this.itemsOf.set(
@@ -1499,6 +2252,11 @@ export class TurnEngine {
       source: "Встреча",
     });
     this.lastResultOf.set(clientId, choice.reply);
+
+    // After neutralizing Crane (or pointing next steps), refresh chamber choices for everyone here.
+    if (found?.locationId && (choice.setFlags?.includes("crane_neutralized") || choiceId.startsWith("point_"))) {
+      this.refreshEncounterForLocation(found.locationId, presenceId);
+    }
     return { ok: true as const };
   }
 
@@ -1772,7 +2530,12 @@ export class TurnEngine {
     ).find((x) => x.id === targetId);
     if (!t) {
       this.lastResultOf.set(clientId, "Уже не на что смотреть.");
-      this.pushPopup(clientId, "Пусто", "Кто-то успел раньше, или это уже закрыто.", this.round);
+      this.pushPopup(
+        clientId,
+        "Пусто",
+        "Кто-то успел раньше, или это уже закрыто. Ход не потрачен — выберите другое действие.",
+        this.round,
+      );
       return;
     }
     if (t.audience === "world") this.worldClaimed.add(t.id);
@@ -1803,6 +2566,8 @@ export class TurnEngine {
       kind: t.grantState.kind ?? "mark",
       blocks: t.grantState.blocks ?? defaultBlocks(t.grantState.kind),
     });
+    if (t.clearStateId) this.clearStatus(clientId, t.clearStateId);
+    if (t.setNpcAttitude) this.applyContentEffects(clientId, { setNpcAttitude: t.setNpcAttitude });
     this.pushJournal(clientId, t.label, result);
     this.lastResultOf.set(clientId, result);
     this.pushPopup(clientId, t.clue?.title ?? t.label, result, this.round, t.image ?? t.item?.imageUrl);
@@ -1938,16 +2703,9 @@ export class TurnEngine {
       if (p.once !== false && seen.has(p.id)) continue;
       if (p.choices?.length || p.trigger === "choice") {
         seen.add(p.id);
-        this.pendingEncounter.set(clientId, {
-          presenceId: p.id,
-          title: p.title,
-          body: p.body,
-          choices: p.choices?.filter((c) => gateOpen(c, this.flags, ctx)).map((c) => ({
-            id: c.id,
-            label: c.label,
-          })) ?? [],
-        });
-        this.pushPopup(clientId, p.title, p.body, this.round, undefined, "encounter");
+        this.setPendingEncounterFromPresence(clientId, p);
+        const view = this.pendingEncounter.get(clientId)!;
+        this.pushPopup(clientId, p.title, view.body, this.round, undefined, "encounter");
         continue;
       }
       seen.add(p.id);
@@ -1999,15 +2757,59 @@ export class TurnEngine {
     const opts: ActionOption[] = [
       { id: "wait", intent: { type: "wait" }, label: "Ничего не делать" },
     ];
+    if (this.finaleProposal) {
+      const view = this.finaleProposalView(clientId);
+      if (view?.canVote) {
+        const confirmLabel =
+          view.presentNames.length <= 1
+            ? "Подтвердить за группу"
+            : "Голос · за финал";
+        opts.push({
+          id: "finale_vote:aye",
+          intent: { type: "finale_vote", vote: "aye" },
+          label: confirmLabel,
+        });
+        opts.push({
+          id: "finale_vote:nay",
+          intent: { type: "finale_vote", vote: "nay" },
+          label: "Голос · против",
+        });
+        opts.push({
+          id: "finale_vote:betray",
+          intent: { type: "finale_vote", vote: "betray" },
+          label: "Голос · предать / личный отказ",
+          detail: "Сорвать общий план ради своей цели на Деле.",
+        });
+      }
+      // While a finale vote is open, people elsewhere can still move in.
+      if (view && !view.canVote) {
+        // fall through to normal move actions below
+      } else if (view?.canVote) {
+        opts.push({ id: "wait", intent: { type: "wait" }, label: "Ничего не делать" });
+        return opts;
+      }
+    }
+    if ((this.statesOf.get(clientId) ?? []).some((s) => s.kind === "wounded" || s.id === "wounded")) {
+      opts.push({
+        id: "bandage",
+        intent: { type: "bandage" },
+        label: "Перевязать раны",
+        detail: WOUND_CURE_HINT,
+      });
+    }
     const pending = this.pendingEncounter.get(clientId);
-    if (pending) {
+    if (pending && !this.finaleProposal) {
       for (const c of pending.choices) {
+        if (c.locked) continue;
         opts.push({
           id: `encounter:${pending.presenceId}:${c.id}`,
           intent: { type: "encounter" as const, presenceId: pending.presenceId, choiceId: c.id },
           label: `Встреча: ${c.label}`,
         });
       }
+      // Encounter must be resolved before leaving or taking other round actions
+      // (bandage remains available as a free action above).
+      return opts;
     }
     for (const e of availableExits(this.graph, loc, this.flags, ctx)) {
       if (this.isLocationLocked(e.to)) continue;
@@ -2117,15 +2919,96 @@ export class TurnEngine {
       for (const use of item.useOn ?? []) {
         if (!gateOpen(use, this.flags, ctx)) continue;
         const targetId = use.targetId ?? (use.targetKind === "location" ? loc : undefined);
+        if (use.targetKind === "location" && use.targetId && use.targetId !== loc) {
+          // Not here — still list with where-to-go, but as wait-style hint via detail only when valid.
+          // Show only when player is in the right place to avoid "Хозяину" with no target on screen.
+          continue;
+        }
+        if (use.targetKind === "npc" && use.targetId) {
+          const hereNpc = (this.graph.locations[loc]?.npcs ?? []).some((n) => n.id === use.targetId);
+          if (!hereNpc) continue;
+        }
+        const where =
+          use.targetKind === "location" && use.targetId
+            ? ` · здесь: ${locationName(this.graph, use.targetId)}`
+            : use.targetKind === "npc" && use.targetId
+              ? " · с тем, кто рядом"
+              : "";
         opts.push({
           id: `use_item:${item.id}:${use.id}:${targetId ?? ""}`,
           intent: { type: "use_item", itemId: item.id, useOnId: use.id, targetId },
-          label: `${item.title}: ${use.label}`,
+          label: `${item.title}: ${use.label}${where}`,
         });
       }
+      // Hints for uses that need another place — listed under bag UI via item.useOn; engine keeps actions valid-only.
+      
     }
 
     return opts;
+  }
+
+  /** Best route hint to a newly unlocked room from start or any player. */
+  private routeHintForUnlock(toId: string): string | null {
+    const blocked = (id: string) => this.isLocationLocked(id) && id !== toId;
+    const ctx = this.worldGateCtx();
+    const candidates = [
+      this.graph.startLocationId,
+      ...this.players().map((s) => this.locationOf.get(s.clientId)).filter(Boolean) as string[],
+    ];
+    let best: string[] | null = null;
+    for (const from of candidates) {
+      const path = shortestPath(this.graph, from, toId, this.flags, ctx, blocked);
+      if (!path) continue;
+      if (!best || path.length < best.length) best = path;
+    }
+    return formatRouteHint(this.graph, best);
+  }
+
+  private withUnlockRoute(body: string, unlockLocationId?: string | null): string {
+    if (!unlockLocationId) return body;
+    const hint = this.routeHintForUnlock(unlockLocationId);
+    if (!hint) return body;
+    const base = (body || "").trim();
+    return base ? `${base}\n\n${hint}` : hint;
+  }
+
+  private personalGoalNudge(clientId: string, ded: DeductionRule): string | undefined {
+    const seat = this.seats.find((s) => s.clientId === clientId);
+    const ch = seat?.characterId ? this.charById(seat.characterId) : null;
+    const obj = ch?.secretObjective;
+    if (!obj) return undefined;
+    // Soft signal only: whether this conclusion set/cleared a flag that appears in their when-clause.
+    // Never says whether the conclusion itself is true or false.
+    const when = obj.when as Record<string, unknown> | undefined;
+    if (!when) return undefined;
+    const flagsSet = new Set([
+      ...(ded.setFlags ?? []),
+      ...((ded.refutationEffects?.setFlags as string[] | undefined) ?? []),
+    ]);
+    const flagsCleared = new Set([
+      ...(ded.clearFlags ?? []),
+      ...((ded.refutationEffects?.clearFlags as string[] | undefined) ?? []),
+    ]);
+    const related: string[] = [];
+    for (const key of ["requiresFlag", "hideIfFlag"] as const) {
+      const v = when[key];
+      if (typeof v === "string" && (flagsSet.has(v) || flagsCleared.has(v))) related.push(v);
+    }
+    for (const key of ["requiresAnyFlags", "requiresAllFlags", "hideIfFlags"] as const) {
+      const arr = when[key];
+      if (Array.isArray(arr)) {
+        for (const f of arr) {
+          if (typeof f === "string" && (flagsSet.has(f) || flagsCleared.has(f))) related.push(f);
+        }
+      }
+    }
+    if (!related.length) {
+      const tip = obj.progressHint?.trim();
+      return tip
+        ? `Личная цель «${obj.title}»: этот вывод пока не сдвигает вашу ставку. ${tip}`
+        : `Личная цель «${obj.title}»: этот вывод пока не сдвигает вашу ставку — продолжайте собирать своё.`;
+    }
+    return `Личная цель «${obj.title}»: дело сдвинулось в вашу сторону — держите курс.`;
   }
 
   private isLocationLocked(locationId: string): boolean {
@@ -2180,9 +3063,11 @@ export class TurnEngine {
       )
       .map((s) => {
         const ch = s.characterId ? this.charById(s.characterId) : null;
+        const given = ch?.givenName?.trim();
+        const role = ch?.name?.trim();
         return {
           clientId: s.clientId,
-          name: ch?.givenName || s.displayName,
+          name: given && role ? `${given} · ${role}` : given || role || s.displayName,
           portraitUrl: ch?.portraitUrl,
           appearance: ch?.appearance,
           givenName: ch?.givenName,
@@ -2235,13 +3120,31 @@ export class TurnEngine {
         active.some((p) => p.clientId === id),
       ).length,
       intentsNeeded: active.length,
+      waitingPlayers:
+        status === "playing"
+          ? active
+              .filter((s) => !this.intents.has(s.clientId))
+              .map((s) => {
+                const ch = s.characterId ? this.charById(s.characterId) : null;
+                const at = this.locationOf.get(s.clientId);
+                return {
+                  clientId: s.clientId,
+                  name: ch?.givenName || s.displayName,
+                  locationName: at ? locationName(this.graph, at) : null,
+                };
+              })
+          : [],
       myClues: this.cluesOf.get(clientId) ?? [],
       myJournal: this.journalOf.get(clientId) ?? [],
       myMemories: this.memoriesOf.get(clientId) ?? [],
       myItems: this.itemsOf.get(clientId) ?? [],
       myStates: this.statesOf.get(clientId) ?? [],
       shareBoard: this.visibleShares(clientId),
-      myPopups: this.popupsOf.get(clientId) ?? [],
+      myPopups: (() => {
+        const list = [...(this.popupsOf.get(clientId) ?? [])];
+        list.sort((a, b) => Number(b.kind === "ending") - Number(a.kind === "ending"));
+        return list;
+      })(),
       lastResult: this.lastResultOf.get(clientId) ?? null,
       lastPublicEvent: this.lastPublicEvent,
       travelTo: Object.entries(this.graph.locations)
@@ -2250,41 +3153,136 @@ export class TurnEngine {
       locationMap: this.locationMapFor(clientId),
       party: clientId === this.hostClientId ? this.partyView() : undefined,
       ending: this.endingByClient.get(clientId) ?? null,
-      pendingEncounter: this.pendingEncounter.get(clientId) ?? null,
+      pendingEncounter:
+        this.gameEnded || this.endingByClient.has(clientId)
+          ? null
+          : this.pendingEncounter.get(clientId) ?? null,
+      finaleProposal:
+        this.gameEnded || this.endingByClient.has(clientId)
+          ? null
+          : this.finaleProposalView(clientId),
       eliminated: this.isEliminated(clientId),
       canSkip: clientId === this.hostClientId,
       deductionBoard: this.deductionBoardFor(clientId),
       hostBoards: clientId === this.hostClientId ? this.hostBoardsView() : undefined,
+      caseHowEnds:
+        this.phase === "lobby"
+          ? undefined
+          : "Дело закрывается, когда группа предложит решающий вывод на Доске или истечёт срок на шкале раундов — у каждой роли своя личная цель.",
     };
   }
 
   private characterOptionsFor(clientId: string): CharacterOption[] {
     const all = this.characterOptions();
     if (this.phase === "lobby") {
-      // Lobby: public pick card only — no secretObjective (never on CharacterOption).
-      return all;
+      // Lobby: public pick card only — no personal goal / full briefing.
+      return all.map((c) => ({
+        ...c,
+        briefing: undefined,
+        personalGoal: undefined,
+      }));
     }
     const mine = this.seats.find((s) => s.clientId === clientId)?.characterId;
-    return all.map((c) =>
-      c.id === mine
-        ? c
-        : { ...c, blurb: "", abilities: [] },
-    );
+    return all.map((c) => {
+      if (c.id !== mine) {
+        return { ...c, blurb: "", briefing: undefined, personalGoal: undefined, abilities: [] };
+      }
+      if (!c.personalGoal) return c;
+      const ch = this.charById(c.id);
+      const hint = this.resolveProgressHint(clientId, ch?.secretObjective, c.id);
+      return {
+        ...c,
+        personalGoal: { ...c.personalGoal, progressHint: hint ?? c.personalGoal.progressHint },
+      };
+    });
+  }
+
+  /** Latest matching progressive Case hint (vague early → concrete after finds). */
+  private resolveProgressHint(
+    clientId: string,
+    obj: SecretObjective | undefined,
+    characterId: string,
+  ): string | undefined {
+    const pack =
+      this.projectId === "clear-air" ? clearAirCaseHints(characterId) : null;
+    const early = pack?.progressHint ?? obj?.progressHint;
+    const stages = pack?.progressHints ?? obj?.progressHints;
+    if (!stages?.length) return early;
+    let best = early;
+    for (const stage of stages) {
+      if (this.progressStageOpen(clientId, stage)) best = stage.text;
+    }
+    return best;
+  }
+
+  private progressStageOpen(clientId: string, stage: ProgressHintStage): boolean {
+    if (stage.minRound != null && this.round < stage.minRound) return false;
+    if (stage.requiresFinaleOpen) {
+      const finale =
+        this.flags.finale_window_open ||
+        this.flags.unlock_und_resonator_chamber ||
+        this.flags.mid_pressure ||
+        this.locationOf.get(clientId) === "und_resonator_chamber";
+      if (!finale) return false;
+    }
+    if (stage.requiresAllFlags?.length && !stage.requiresAllFlags.every((f) => this.flags[f])) {
+      return false;
+    }
+    if (stage.requiresAnyFlags?.length && !stage.requiresAnyFlags.some((f) => this.flags[f])) {
+      return false;
+    }
+    if (stage.requiresVisitedAny?.length) {
+      const vis = this.visitedOf.get(clientId) ?? new Set();
+      const here = this.locationOf.get(clientId);
+      if (here) vis.add(here);
+      if (!stage.requiresVisitedAny.some((id) => vis.has(id))) return false;
+    }
+    if (stage.requiresItemId) {
+      if (!(this.itemsOf.get(clientId) ?? []).some((i) => i.id === stage.requiresItemId)) return false;
+    }
+    if (stage.requiresClueId) {
+      if (!(this.cluesOf.get(clientId) ?? []).some((c) => c.id === stage.requiresClueId)) return false;
+    }
+    return true;
   }
 
   private locationMapFor(clientId: string): MapLocationView[] {
     const visited = this.visitedOf.get(clientId) ?? new Set();
     const cur = this.locationOf.get(clientId);
-    return Object.values(this.graph.locations).map((loc) => ({
-      id: loc.id,
-      name: loc.name,
-      district: loc.district,
-      mapX: loc.mapX,
-      mapY: loc.mapY,
-      visited: visited.has(loc.id),
-      current: loc.id === cur,
-      locked: this.isLocationLocked(loc.id),
-    }));
+    const ctx = this.worldGateCtx();
+    const adjacent = new Set(
+      cur
+        ? availableExits(this.graph, cur, this.flags, ctx)
+            .filter((e) => !this.isLocationLocked(e.to))
+            .map((e) => e.to)
+        : [],
+    );
+    return Object.values(this.graph.locations).map((loc) => {
+      const locked = this.isLocationLocked(loc.id);
+      let routeHint: string | null | undefined;
+      if (!locked && cur && loc.id !== cur && !adjacent.has(loc.id)) {
+        const path = shortestPath(
+          this.graph,
+          cur,
+          loc.id,
+          this.flags,
+          ctx,
+          (id) => this.isLocationLocked(id),
+        );
+        routeHint = formatRouteHint(this.graph, path);
+      }
+      return {
+        id: loc.id,
+        name: loc.name,
+        district: loc.district,
+        mapX: loc.mapX,
+        mapY: loc.mapY,
+        visited: visited.has(loc.id),
+        current: loc.id === cur,
+        locked,
+        routeHint,
+      };
+    });
   }
 
   private deductionBoardFor(clientId: string): DeductionBoardView | null {
@@ -2295,33 +3293,69 @@ export class TurnEngine {
     const onBoard = new Set((board?.clues ?? []).map((c) => c.clueId));
     const myClues = this.cluesOf.get(clientId) ?? [];
     const ctx = this.gateCtx(clientId);
+    const myClueIds = new Set(myClues.map((c) => c.id));
     const deductions = this.deductions
       .filter((d) => !d.locationId || d.locationId === loc)
       .map((d) => {
         const presented = this.presentedDeductions.find(
           (p) => p.deductionId === d.id && p.locationId === loc,
         );
+        const relatedIds = [
+          ...(d.requiresClueIds ?? []),
+          ...(d.requiresAnyClueIds ?? []),
+          ...(d.refutedByClueIds ?? []),
+        ];
+        const revealed =
+          Boolean(presented) ||
+          relatedIds.length === 0 ||
+          relatedIds.some((id) => myClueIds.has(id) || onBoard.has(id));
         let available = gateOpen(d, this.flags, ctx);
-        if (available && d.requiresClueIds?.length) {
-          available = d.requiresClueIds.every((id) => onBoard.has(id));
+        let progress: { have: number; need: number } | undefined;
+        let progressHint: string | undefined;
+        if (d.requiresClueIds?.length) {
+          const have = d.requiresClueIds.filter((id) => onBoard.has(id)).length;
+          const need = d.requiresClueIds.length;
+          progress = { have, need };
+          if (have < need) {
+            available = false;
+            progressHint = `улик на доске: ${have} из ${need}`;
+          }
         }
-        if (available && d.requiresAnyClueIds?.length) {
-          const n = d.requiresAnyClueIds.filter((id) => onBoard.has(id)).length;
-          available = n >= (d.requiresClueCount ?? 1);
+        if (d.requiresAnyClueIds?.length) {
+          const have = d.requiresAnyClueIds.filter((id) => onBoard.has(id)).length;
+          const need = d.requiresClueCount ?? 1;
+          progress = { have: Math.min(have, need), need };
+          if (have < need) {
+            available = false;
+            progressHint = `улик нужного рода: ${have} из ${need}`;
+          }
+        }
+        if (d.progressHint) {
+          progressHint = progressHint
+            ? `${progressHint}. ${d.progressHint}`
+            : d.progressHint;
+        }
+        if (!gateOpen(d, this.flags, ctx)) {
+          available = false;
+          progressHint = progressHint
+            ? `${progressHint}; также нужны другие условия (событие или место)`
+            : "Нужны другие условия (событие, раунд или место)";
         }
         const refuted = Boolean(
           d.refutedByClueIds?.length && d.refutedByClueIds.some((id) => onBoard.has(id)),
         );
-        // Blocked when refuted with no refutation path; otherwise still available (refutation path).
         if (refuted && !d.refutationResult) available = false;
         return {
           id: d.id,
-          title: d.title,
-          available: Boolean(board?.active && available),
+          title: revealed ? d.title : "Гипотеза (нужна связанная улика)",
+          available: Boolean(board?.active && available && revealed),
           refuted: refuted || undefined,
           presented: Boolean(presented),
           presentedByName: presented?.byName,
           presentedByCharacterId: presented?.byCharacterId ?? null,
+          progress: revealed ? progress : undefined,
+          progressHint: board?.active && revealed ? progressHint : undefined,
+          revealed,
         };
       });
     return {
@@ -2426,20 +3460,31 @@ export class TurnEngine {
           break;
         }
       }
+      const linkId = pin.linkNodeId;
+      const presenceHit = linkId
+        ? (this.graph.locations[loc]?.presences ?? []).find((p) => p.id === linkId)
+        : undefined;
+      const presenceOk = Boolean(presenceHit) && gateOpen(presenceHit!, this.flags, ctx);
       const inspectId =
-        pin.interaction === "inspect" ? pin.linkNodeId : undefined;
+        pin.interaction === "inspect" && !presenceHit ? pin.linkNodeId : undefined;
       const npcId = pin.interaction === "talk" ? pin.linkNodeId : undefined;
+      const presenceId = presenceHit && presenceOk ? presenceHit.id : undefined;
       if (inspectId && !openInspect.has(inspectId)) continue;
       if (npcId && !openNpcs.has(npcId)) continue;
+      if (presenceHit && !presenceId && !inspectId && !npcId) continue;
       const raw = npcId
         ? availableNpcs(this.graph, loc, this.flags, open, this.npcRuntime, ctx).find((n) => n.id === npcId)
         : undefined;
       const npc = raw
         ? resolveNpcView(raw, this.npcRuntime.get(raw.npcKey || raw.id)?.attitude)
         : undefined;
+      const inspectTarget =
+        inspectId != null
+          ? (this.graph.locations[loc]?.inspect ?? []).find((x) => x.id === inspectId)
+          : undefined;
       hotspots.push({
         id: pin.id,
-        label: pin.label ?? "",
+        label: pin.label ?? presenceHit?.title ?? "",
         image: url ?? npc?.portraitUrl,
         x: pin.x,
         y: pin.y,
@@ -2448,7 +3493,9 @@ export class TurnEngine {
         kind: npcId ? "npc" : "inspect",
         inspectId,
         npcId,
-        intro: npc?.intro,
+        presenceId,
+        contested: inspectTarget?.audience === "world",
+        intro: npc?.intro ?? presenceHit?.body,
         talkOptions: npc
           ? availableTalkOptions(npc, this.flags, used, this.oathedNpcs.has(npc.id), ctx).map((o) => ({
               id: o.id,

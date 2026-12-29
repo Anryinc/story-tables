@@ -1,18 +1,42 @@
 import { useEffect, useRef, useState } from "react";
 import { LocationScene } from "@/components/LocationScene";
+import { playerFacingClueTags } from "@/lib/clue-tags";
+import { renderSimpleMarkdown } from "@/lib/simple-markdown";
 import type { ActionIntent, SceneHotspot, TurnSnapshot } from "@/lib/turn-types";
+
+const ONBOARD_STEPS: { title: string; body: string }[] = [
+  {
+    title: "Сцена",
+    body: "Точки на картинке и список ниже — осмотр и разговор. Коснитесь фигуры или метки.",
+  },
+  {
+    title: "Ход и раунды",
+    body: "Переход и способность тратят ход. Осмотр и разговор обычно нет. Раунд закрывается, когда ход сдали все.",
+  },
+  { title: "Улики", body: "Вкладка «Улики» хранит найденное. Можно показать улику всем в локации." },
+  {
+    title: "Доска",
+    body: "Откройте сессию на доске, нажмите «Выложить» для улик и «Предложить вывод», когда готовы.",
+  },
+  { title: "Вещи", body: "В инвентаре — использовать предмет или отдать тому, кто рядом." },
+  { title: "Роли", body: "У каждого свой взгляд: воспоминания и подсказки могут отличаться." },
+];
+
+function onboardKey(projectId: string) {
+  return `st-onboard:${projectId}`;
+}
 
 type Tab = "scene" | "memory" | "clues" | "board" | "map" | "power" | "bag" | "file";
 
 const TABS: { id: Tab; label: string }[] = [
   { id: "scene", label: "Сцена" },
-  { id: "memory", label: "Память" },
+  { id: "file", label: "Дело" },
   { id: "clues", label: "Улики" },
   { id: "board", label: "Доска" },
+  { id: "bag", label: "Вещи" },
+  { id: "memory", label: "Память" },
   { id: "map", label: "Карта" },
   { id: "power", label: "Силы" },
-  { id: "bag", label: "Вещи" },
-  { id: "file", label: "Дело" },
 ];
 
 function intentLabel(intent: ActionIntent, actions: { intent: ActionIntent; label: string }[]) {
@@ -24,6 +48,8 @@ function intentLabel(intent: ActionIntent, actions: { intent: ActionIntent; labe
   if (intent.type === "ability") return "способность";
   if (intent.type === "give") return "передача";
   if (intent.type === "use_item") return "предмет";
+  if (intent.type === "bandage") return "перевязка";
+  if (intent.type === "finale_vote") return "голос финала";
   if (intent.type === "encounter") return "встреча";
   if (intent.type === "wait") return "ожидание";
   return "ход";
@@ -37,6 +63,7 @@ export function PlayConsole({
   onShare,
   onClear,
   onBoard,
+  onPresence,
   dock = false,
 }: {
   room: TurnSnapshot;
@@ -53,6 +80,8 @@ export function PlayConsole({
       | { type: "board_place"; clueId: string }
       | { type: "board_conclude"; deductionId: string },
   ) => void;
+  /** Entity presence pin (optional until engine wires encounter from scene). */
+  onPresence?: (presenceId: string) => void;
   /** Phone page: tabs sit under the scrolling pane. Desktop table: tabs stay in the page flow. */
   dock?: boolean;
 }) {
@@ -68,11 +97,53 @@ export function PlayConsole({
   const [clueQuery, setClueQuery] = useState("");
   const [clueTag, setClueTag] = useState<string | "all">("all");
   const [person, setPerson] = useState<(typeof room.company)[number] | null>(null);
+  const [onboardStep, setOnboardStep] = useState<number | null>(null);
+  const onboardDone = useRef(false);
+
+  useEffect(() => {
+    if (room.status !== "playing") return;
+    if (onboardDone.current) return;
+    try {
+      if (localStorage.getItem(onboardKey(room.projectId))) {
+        onboardDone.current = true;
+        return;
+      }
+    } catch {
+      /* private mode — still show once via ref */
+    }
+    // Wait until start briefing / encounter popups are dismissed so the tour is readable.
+    if ((room.myPopups?.length ?? 0) > 0) return;
+    setOnboardStep((prev) => (prev === null ? 0 : prev));
+  }, [room.status, room.projectId, room.myPopups?.length]);
+
+  useEffect(() => {
+    if (room.status === "ended" || room.ending) {
+      setNpc(null);
+      setPerson(null);
+      setChat([]);
+      setAwaiting(false);
+      setShareId(null);
+      setAim(null);
+      setGiveId(null);
+      setUseItemId(null);
+    }
+  }, [room.status, room.ending]);
+
+  const finishOnboard = () => {
+    onboardDone.current = true;
+    try {
+      localStorage.setItem(onboardKey(room.projectId), "1");
+    } catch {
+      /* ignore */
+    }
+    setOnboardStep(null);
+  };
   const me = room.characterOptions.find((c) => c.id === room.myCharacterId);
   const moves = room.availableActions.filter(
     (a) => a.intent.type === "move" || a.intent.type === "wait",
   );
   const powers = room.availableActions.filter((a) => a.intent.type === "ability");
+  const bandage = room.availableActions.find((a) => a.intent.type === "bandage");
 
   const travel = moves.filter((a) => a.intent.type === "move");
   const hold = moves.find((a) => a.intent.type === "wait");
@@ -97,6 +168,30 @@ export function PlayConsole({
     setAwaiting(false);
     seenResult.current = room.lastResult;
   };
+
+  const activateScenePin = (pin: SceneHotspot) => {
+    if (pin.presenceId) {
+      onPresence?.(pin.presenceId);
+      if (
+        room.pendingEncounter?.presenceId === pin.presenceId &&
+        !room.myIntent
+      ) {
+        return;
+      }
+    }
+    if (pin.kind === "npc") openNpc(pin);
+    else if (pin.inspectId) {
+      if (pin.contested) {
+        const ok = window.confirm(
+          `«${pin.label}» — общая вещь: кто заберёт первым, у остальных она исчезнет. Забрать сейчас?`,
+        );
+        if (!ok) return;
+      }
+      onInspect(pin.inspectId);
+    }
+  };
+
+  const earlyRound = room.round <= 2;
 
   return (
     <div
@@ -132,6 +227,18 @@ export function PlayConsole({
             {room.ending.title}
           </h1>
           <p className="muted" style={{ fontSize: 15, lineHeight: 1.5 }}>{room.ending.body}</p>
+          {room.ending.betrayal ? (
+            <div style={{ marginTop: 12, paddingTop: 12, borderTop: "1px solid var(--line)" }}>
+              <p className="brass" style={{ fontSize: 11, margin: 0 }}>Кто сорвал план</p>
+              <p style={{ margin: "4px 0 0", color: "var(--paper)" }}>
+                {room.ending.betrayal.name}
+                <span className="muted"> · {room.ending.betrayal.role}</span>
+              </p>
+              <p className="muted" style={{ fontSize: 14, margin: "4px 0 0" }}>
+                {room.ending.betrayal.summary}
+              </p>
+            </div>
+          ) : null}
           {room.ending.personal ? (
             <div style={{ marginTop: 12, paddingTop: 12, borderTop: "1px solid var(--line)" }}>
               <p className="brass" style={{ fontSize: 11, margin: 0 }}>Личный исход</p>
@@ -142,9 +249,84 @@ export function PlayConsole({
         </article>
       ) : null}
 
-      {room.pendingEncounter && !room.myIntent ? (
-        <article className="card" style={{ marginBottom: 12 }}>
-          <p className="brass" style={{ fontSize: 11, margin: 0 }}>Встреча</p>
+      {room.finaleProposal && room.status !== "ended" && !room.ending ? (
+        <article
+          className="card"
+          style={{ marginBottom: 12, borderColor: "var(--brass)", background: "linear-gradient(160deg, #2a2218, #14110e)" }}
+        >
+          <p className="brass" style={{ fontSize: 11, margin: 0 }}>Групповой финал</p>
+          <h2 style={{ color: "var(--paper)", fontSize: 18, margin: "4px 0" }}>{room.finaleProposal.label}</h2>
+          <p className="muted" style={{ fontSize: 14 }}>{room.finaleProposal.consequence}</p>
+          <p className="muted" style={{ fontSize: 13, marginTop: 8, lineHeight: 1.45 }}>
+            {room.finaleProposal.ruleText}
+          </p>
+          <p className="faint" style={{ fontSize: 12, marginTop: 6 }}>
+            На месте ({room.finaleProposal.presentNames.length}):{" "}
+            {room.finaleProposal.presentNames.join(", ") || "—"}
+            {" · "}
+            нужно {room.finaleProposal.ayesNeeded} «за» · сейчас{" "}
+            {room.finaleProposal.ayesCount} за / {room.finaleProposal.naysCount} против
+            {room.finaleProposal.betrayCount ? ` / ${room.finaleProposal.betrayCount} отказ` : ""}
+            {" · "}
+            раундов на голос: {room.finaleProposal.roundsLeft}
+          </p>
+          <p className="faint" style={{ fontSize: 12 }}>
+            {room.finaleProposal.timeoutRule}
+          </p>
+          <p className="faint" style={{ fontSize: 12, marginTop: 4 }}>
+            Предложил {room.finaleProposal.proposedByName} · {room.finaleProposal.locationName}
+          </p>
+          <p className="faint" style={{ fontSize: 12 }}>
+            Голоса:{" "}
+            {room.finaleProposal.votes
+              .map((v) => {
+                const mark = v.vote === "aye" ? "за" : v.vote === "nay" ? "против" : v.vote === "betray" ? "отказ" : "—";
+                return `${v.name}${v.here ? "" : " (не здесь)"}: ${mark}`;
+              })
+              .join(" · ")}
+          </p>
+          {room.finaleProposal.canVote ? (
+            <div style={{ display: "grid", gap: 8, marginTop: 10 }}>
+              <button
+                type="button"
+                className="btn btn-primary"
+                style={{ height: "auto", padding: 12 }}
+                onClick={() => onIntent({ type: "finale_vote", vote: "aye" })}
+              >
+                {room.finaleProposal.presentNames.length <= 1
+                  ? "Подтвердить за группу"
+                  : "Голос · за"}
+              </button>
+              <button
+                type="button"
+                className="btn"
+                style={{ height: "auto", padding: 12 }}
+                onClick={() => onIntent({ type: "finale_vote", vote: "nay" })}
+              >
+                Голос · против (блокирует)
+              </button>
+              <button
+                type="button"
+                className="btn"
+                style={{ height: "auto", padding: 12 }}
+                onClick={() => onIntent({ type: "finale_vote", vote: "betray" })}
+              >
+                Предать / сорвать план
+              </button>
+            </div>
+          ) : (
+            <p className="muted" style={{ fontSize: 13, marginTop: 8 }}>
+              Вас нет на месте решения — успейте подойти в «{room.finaleProposal.locationName}», пока идёт голосование.
+            </p>
+          )}
+        </article>
+      ) : null}
+
+      {room.pendingEncounter && !room.myIntent && room.status !== "ended" && !room.ending && !room.finaleProposal ? (
+        <article className="card" style={{ marginBottom: 12, borderColor: /финал|попытка/i.test(room.pendingEncounter.choices.map((c) => c.label).join(" ")) ? "var(--brass)" : undefined }}>
+          <p className="brass" style={{ fontSize: 11, margin: 0 }}>
+            {room.pendingEncounter.choices.some((c) => /финал|попытка/i.test(c.label)) ? "Встреча · выбор финала" : "Встреча"}
+          </p>
           <h2 style={{ color: "var(--paper)", fontSize: 18, margin: "4px 0" }}>{room.pendingEncounter.title}</h2>
           <p className="muted" style={{ fontSize: 14 }}>{room.pendingEncounter.body}</p>
           <div style={{ display: "grid", gap: 8, marginTop: 8 }}>
@@ -152,8 +334,15 @@ export function PlayConsole({
               <button
                 key={c.id}
                 type="button"
-                className="btn"
-                style={{ height: "auto", padding: 12, textAlign: "left" }}
+                className={/финал/i.test(c.label) ? "btn btn-primary" : "btn"}
+                style={{
+                  height: "auto",
+                  padding: 12,
+                  textAlign: "left",
+                  opacity: c.locked ? 0.55 : 1,
+                }}
+                disabled={Boolean(c.locked)}
+                title={c.lockHint || c.availabilityHint || undefined}
                 onClick={() =>
                   onIntent({
                     type: "encounter",
@@ -162,16 +351,40 @@ export function PlayConsole({
                   })
                 }
               >
-                {c.label}
+                <span style={{ display: "block" }}>{c.label}</span>
+                {c.locked && c.lockHint ? (
+                  <span className="faint" style={{ display: "block", fontSize: 11, marginTop: 4 }}>
+                    {c.lockHint}
+                  </span>
+                ) : c.availabilityHint ? (
+                  <span className="faint" style={{ display: "block", fontSize: 11, marginTop: 4 }}>
+                    {c.availabilityHint}
+                  </span>
+                ) : null}
               </button>
             ))}
           </div>
         </article>
       ) : null}
 
+      {room.status === "playing" && (room.waitingPlayers?.length ?? 0) > 0 ? (
+        <p className="faint" style={{ fontSize: 12, marginBottom: 8, lineHeight: 1.4 }}>
+          Ждём ход:{" "}
+          {room.waitingPlayers!
+            .map((p) => (p.locationName ? `${p.name} (${p.locationName})` : p.name))
+            .join(" · ")}
+        </p>
+      ) : null}
+
       {room.eliminated ? (
         <p className="muted" style={{ fontSize: 13, marginBottom: 8 }}>
           Вы выбыли и больше не сдаёте ход.
+        </p>
+      ) : null}
+
+      {!dock && room.status === "playing" ? (
+        <p className="faint" style={{ fontSize: 11, marginBottom: 10, lineHeight: 1.35 }}>
+          Подсказка: восемь вкладок внизу — сцена, улики, доска и личное дело. На телефоне листайте панель вбок.
         </p>
       ) : null}
 
@@ -214,7 +427,49 @@ export function PlayConsole({
             hotspots={room.myScene}
             onInspect={onInspect}
             onTalk={openNpc}
+            onPresence={onPresence}
+            showLabels
+            labelMode="people"
+            emphasize={earlyRound}
           />
+          {earlyRound ? (
+            <p className="faint" style={{ fontSize: 12, marginTop: 8, lineHeight: 1.4 }}>
+              Коснитесь фигур и меток на картинке или выберите их в списке ниже, чтобы осмотреть или заговорить.
+            </p>
+          ) : null}
+          {room.myScene.length > 0 ? (
+            <>
+              <h2 style={{ fontSize: 13, color: "var(--brass)", marginTop: 12, marginBottom: 6 }}>
+                В этой сцене
+              </h2>
+              <div style={{ display: "grid", gap: 6 }}>
+                {room.myScene.map((pin) => {
+                  const action =
+                    pin.kind === "npc"
+                      ? "Разговор"
+                      : pin.presenceId
+                        ? "Встреча"
+                        : pin.contested
+                          ? "Осмотр · могут забрать раньше"
+                          : "Осмотр";
+                  return (
+                    <button
+                      key={pin.id}
+                      type="button"
+                      className="btn"
+                      style={{ height: "auto", padding: 10, textAlign: "left", fontSize: 13 }}
+                      onClick={() => activateScenePin(pin)}
+                    >
+                      <span style={{ color: "var(--paper)" }}>{pin.label}</span>
+                      <span className="faint" style={{ fontSize: 11, marginLeft: 8 }}>
+                        · {action}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </>
+          ) : null}
           {room.myLocationDescription ? (
             <p className="muted" style={{ fontSize: 14, lineHeight: 1.45 }}>
               {room.myLocationDescription}
@@ -224,10 +479,12 @@ export function PlayConsole({
             {room.hereWith.length ? `Здесь же: ${room.hereWith.join(", ")}` : "Вы одни в локации"}
           </p>
           <p className="faint" style={{ fontSize: 12 }}>
-            Искра, разговор, переход и способность тратят ход. Раунд закрывается, когда ход сдали все.
+            Переход и способность тратят ход; осмотр и разговор обычно нет. Раунд закрывается, когда ход сдали все.
           </p>
           <h2 style={{ fontSize: 13, color: "var(--brass)", marginTop: 16 }}>Куда идти</h2>
-          {room.myIntent ? (
+          {room.status === "ended" || room.ending ? (
+            <p className="muted" style={{ fontSize: 13 }}>Дело закрыто — примите финал во всплывающем окне.</p>
+          ) : room.myIntent ? (
             <div style={{ display: "grid", gap: 8 }}>
               <p className="muted" style={{ fontSize: 13, margin: 0 }}>
                 Ход сдан: {intentLabel(room.myIntent, room.availableActions)}
@@ -238,6 +495,21 @@ export function PlayConsole({
             </div>
           ) : (
             <div style={{ display: "grid", gap: 8 }}>
+              {bandage ? (
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  style={{ height: "auto", padding: 12, textAlign: "left" }}
+                  onClick={() => onIntent(bandage.intent)}
+                >
+                  {bandage.label}
+                  {bandage.detail ? (
+                    <span className="faint" style={{ display: "block", fontSize: 11, marginTop: 4 }}>
+                      {bandage.detail}
+                    </span>
+                  ) : null}
+                </button>
+              ) : null}
               {travel.map((a) => (
                 <button
                   key={a.id}
@@ -277,7 +549,7 @@ export function PlayConsole({
             Воспоминания
           </h1>
           {room.myMemories.length === 0 ? (
-            <p className="muted">Пока пусто. Искра на сцене откроет окно, а текст останется здесь.</p>
+            <p className="muted">Пока пусто. Осмотр на сцене откроет окно, а текст останется здесь.</p>
           ) : (
             room.myMemories.map((m) => (
               <article key={m.id} className="card" style={{ marginBottom: 10 }}>
@@ -344,10 +616,10 @@ export function PlayConsole({
           </h1>
           {(() => {
             const tags = Array.from(
-              new Set(room.myClues.flatMap((c) => c.tags ?? [])),
-            ).sort();
+              new Set(room.myClues.flatMap((c) => playerFacingClueTags(c.tags))),
+            ).sort((a, b) => a.localeCompare(b, "ru"));
             const filtered = room.myClues.filter((c) => {
-              if (clueTag !== "all" && !(c.tags ?? []).includes(clueTag)) return false;
+              if (clueTag !== "all" && !playerFacingClueTags(c.tags).includes(clueTag)) return false;
               if (!clueQuery.trim()) return true;
               const q = clueQuery.trim().toLowerCase();
               return (
@@ -358,7 +630,8 @@ export function PlayConsole({
             });
             const groups = new Map<string, typeof filtered>();
             for (const c of filtered) {
-              const key = c.tags?.[0] ?? "прочее";
+              const labels = playerFacingClueTags(c.tags);
+              const key = labels[0] ?? "Прочее";
               const list = groups.get(key) ?? [];
               list.push(c);
               groups.set(key, list);
@@ -418,7 +691,7 @@ export function PlayConsole({
                         <article key={c.id} className="card" style={{ marginBottom: 8 }}>
                           <h3 style={{ color: "var(--paper)", fontSize: 16, margin: "0 0 4px" }}>{c.title}</h3>
                           <p className="faint" style={{ fontSize: 11, margin: 0 }}>{c.source}</p>
-                          <p className="muted" style={{ fontSize: 14 }}>{c.body}</p>
+                          <p className="muted" style={{ fontSize: 14 }}>{renderSimpleMarkdown(c.body)}</p>
                           <button
                             type="button"
                             className="btn"
@@ -478,6 +751,11 @@ export function PlayConsole({
                     Присоединиться
                   </button>
                 ) : null}
+                {!board.active || board.boardClues.length === 0 ? (
+                  <p className="muted" style={{ fontSize: 13, lineHeight: 1.45, marginBottom: 12 }}>
+                    Откройте сессию доски в этой локации. Выложите улики кнопкой «Выложить». Когда улик достаточно, нажмите «Предложить вывод» у нужной гипотезы.
+                  </p>
+                ) : null}
                 {board.participantNames.length ? (
                   <p className="muted" style={{ fontSize: 13 }}>
                     Участники: {board.participantNames.join(", ")}
@@ -515,7 +793,7 @@ export function PlayConsole({
                         {c.placedByName} · ход {c.round}
                       </p>
                       <h3 style={{ color: "var(--paper)", fontSize: 15, margin: "4px 0" }}>{c.title}</h3>
-                      <p className="muted" style={{ fontSize: 13 }}>{c.body}</p>
+                      <p className="muted" style={{ fontSize: 13 }}>{renderSimpleMarkdown(c.body)}</p>
                     </article>
                   ))
                 )}
@@ -525,19 +803,38 @@ export function PlayConsole({
                   <p className="muted" style={{ fontSize: 13 }}>Для этой комнаты выводов нет.</p>
                 ) : (
                   board.deductions.map((d) => (
-                    <article key={d.id} className="card" style={{ marginBottom: 8 }}>
+                    <article
+                      key={d.id}
+                      className="card"
+                      style={{
+                        marginBottom: 8,
+                        opacity: d.revealed === false ? 0.72 : 1,
+                      }}
+                    >
                       <h3 style={{ color: "var(--paper)", fontSize: 15, margin: 0 }}>{d.title}</h3>
                       <p className="faint" style={{ fontSize: 11 }}>
-                        {d.presented
-                          ? `Уже названо${d.presentedByName ? `: ${d.presentedByName}` : ""}`
-                          : d.available
-                            ? d.refuted
-                              ? "Есть опровергающие улики на доске — вывод всё ещё можно предложить"
-                              : "Можно предложить"
-                            : d.refuted
-                              ? "Опровергнуто уликами на доске"
-                              : "Не хватает улик или условий"}
+                        {d.revealed === false
+                          ? "Скрыто, пока нет связанной улики у вас или на доске"
+                          : d.presented
+                            ? `Уже названо${d.presentedByName ? `: ${d.presentedByName}` : ""}`
+                            : d.available
+                              ? d.refuted
+                                ? "Есть опровергающие улики на доске — вывод всё ещё можно предложить"
+                                : "Можно предложить"
+                              : d.refuted
+                                ? "Опровергнуто уликами на доске"
+                                : "Не хватает улик или условий"}
                       </p>
+                      {d.revealed !== false && !d.presented && !d.available && d.progress ? (
+                        <p className="muted" style={{ fontSize: 12, margin: "4px 0 0" }}>
+                          улик: {d.progress.have} из {d.progress.need}
+                        </p>
+                      ) : null}
+                      {d.revealed !== false && !d.presented && !d.available && d.progressHint ? (
+                        <p className="faint" style={{ fontSize: 12, margin: "4px 0 0" }}>
+                          {d.progressHint}
+                        </p>
+                      ) : null}
                       {!d.presented && d.available && board.isParticipant && !room.eliminated ? (
                         <button
                           type="button"
@@ -602,7 +899,25 @@ export function PlayConsole({
                           {p.current ? <span className="brass"> · вы здесь</span> : null}
                           {p.visited && !p.current ? <span className="faint"> · были</span> : null}
                           {p.locked ? <span className="faint"> · закрыто</span> : null}
+                          {!p.locked && !p.current && !p.routeHint ? (
+                            <span className="faint"> · рядом / открыто</span>
+                          ) : null}
                         </div>
+                        {!p.locked && p.routeHint ? (
+                          <p
+                            className="faint"
+                            style={{
+                              fontSize: 12,
+                              margin: "4px 0 0",
+                              lineHeight: 1.4,
+                              whiteSpace: "normal",
+                              overflowWrap: "anywhere",
+                              wordBreak: "break-word",
+                            }}
+                          >
+                            {p.routeHint}
+                          </p>
+                        ) : null}
                       </div>
                     ))}
                 </div>
@@ -738,7 +1053,8 @@ export function PlayConsole({
                 ) : null}
                 <h2 style={{ color: "var(--paper)", fontSize: 16, margin: "6px 0" }}>{item.title}</h2>
                 <p className="muted" style={{ fontSize: 14 }}>{item.body || "—"}</p>
-                {item.inspectText ? (
+                {item.inspectText &&
+                item.inspectText.trim() !== (item.body ?? "").trim() ? (
                   <p className="faint" style={{ fontSize: 13 }}>{item.inspectText}</p>
                 ) : null}
                 {item.abilityId ? <p className="brass" style={{ fontSize: 11 }}>Несёт способность</p> : null}
@@ -763,6 +1079,30 @@ export function PlayConsole({
                             {a.label}
                           </button>
                         ))}
+                      {(item.useOn ?? [])
+                        .filter((u) => {
+                          const listed = room.availableActions.some(
+                            (a) =>
+                              a.intent.type === "use_item" &&
+                              a.intent.itemId === item.id &&
+                              a.intent.useOnId === u.id,
+                          );
+                          return !listed;
+                        })
+                        .map((u) => {
+                          const where =
+                            u.targetKind === "location" && u.targetId
+                              ? room.travelTo?.find((t) => t.id === u.targetId)?.name ??
+                                "нужной локации"
+                              : u.targetKind === "npc"
+                                ? "рядом с нужным человеком"
+                                : "другом месте";
+                          return (
+                            <p key={u.id} className="faint" style={{ fontSize: 12, margin: 0 }}>
+                              «{u.label}» — доступно в: {where}
+                            </p>
+                          );
+                        })}
                       <button type="button" className="btn" style={{ height: 30, fontSize: 12 }} onClick={() => setUseItemId(null)}>
                         Отмена
                       </button>
@@ -822,7 +1162,30 @@ export function PlayConsole({
               {me?.givenName?.trim() || "—"}
             </p>
             <p className="brass" style={{ fontSize: 10, margin: 0 }}>ПРЕДЫСТОРИЯ</p>
-            <p className="muted" style={{ margin: 0 }}>{me?.blurb?.trim() || "—"}</p>
+            <p className="muted" style={{ margin: 0 }}>
+              {(me?.briefing ?? me?.blurb)?.trim() || "—"}
+            </p>
+            {me?.personalGoal ? (
+              <>
+                <p className="brass" style={{ fontSize: 10, margin: "8px 0 0" }}>ВАША ЦЕЛЬ</p>
+                <p style={{ margin: 0, color: "var(--paper)" }}>{me.personalGoal.title}</p>
+                <p className="muted" style={{ margin: "4px 0 0" }}>{me.personalGoal.body}</p>
+                {me.personalGoal.progressHint ? (
+                  <>
+                    <p className="brass" style={{ fontSize: 10, margin: "8px 0 0" }}>НАМЁК</p>
+                    <p className="muted" style={{ margin: 0 }}>{me.personalGoal.progressHint}</p>
+                  </>
+                ) : null}
+              </>
+            ) : null}
+            {room.caseHowEnds ? (
+              <>
+                <p className="brass" style={{ fontSize: 10, margin: "8px 0 0" }}>
+                  КАК ЗАКАНЧИВАЕТСЯ ДЕЛО
+                </p>
+                <p className="muted" style={{ margin: 0 }}>{room.caseHowEnds}</p>
+              </>
+            ) : null}
           </article>
           <h2 style={{ fontSize: 13, color: "var(--brass)" }}>Состояния</h2>
           {room.myStates.length === 0 ? (
@@ -851,6 +1214,23 @@ export function PlayConsole({
                   {s.untilRound ? ` · до хода ${s.untilRound}` : ""}
                 </p>
                 <p className="muted" style={{ fontSize: 14 }}>{s.body || "—"}</p>
+                {s.kind === "wounded" || s.id === "wounded" ? (
+                  <>
+                    <p className="faint" style={{ fontSize: 11, margin: "6px 0 0" }}>
+                      Снять: «Перевязать раны», шкафчик в заводском лазарете, перевязка у Бёрка, либо дождаться срока выше.
+                    </p>
+                    {bandage && !room.myIntent && !room.eliminated && room.status !== "ended" && !room.ending ? (
+                      <button
+                        type="button"
+                        className="btn"
+                        style={{ marginTop: 8, height: "auto", padding: 10 }}
+                        onClick={() => onIntent(bandage.intent)}
+                      >
+                        {bandage.label}
+                      </button>
+                    ) : null}
+                  </>
+                ) : null}
               </article>
             ))
           )}
@@ -890,7 +1270,7 @@ export function PlayConsole({
         </div>
       ) : null}
 
-      {liveNpc ? (
+      {liveNpc && room.status !== "ended" && !room.ending ? (
         <div
           style={{
             position: "fixed",
@@ -1019,14 +1399,16 @@ export function PlayConsole({
       </div>
 
       <nav
+        className="play-console-tabs"
         style={{
-          display: "flex",
-          justifyContent: "space-around",
-          gap: 4,
-          padding: "8px 8px calc(8px + env(safe-area-inset-bottom))",
+          padding: "6px 4px calc(6px + env(safe-area-inset-bottom))",
           background: "#0c0b0a",
           borderTop: "1px solid var(--line)",
           flex: "0 0 auto",
+          display: "flex",
+          gap: 2,
+          overflowX: "auto",
+          WebkitOverflowScrolling: "touch",
         }}
       >
         {TABS.map((item) => (
@@ -1035,19 +1417,68 @@ export function PlayConsole({
             type="button"
             onClick={() => setTab(item.id)}
             style={{
-              flex: 1,
+              flex: "1 0 auto",
+              minWidth: 44,
               height: 40,
+              padding: "0 8px",
               borderRadius: 10,
               border: "none",
               background: tab === item.id ? "var(--paper)" : "transparent",
               color: tab === item.id ? "#0c0b0a" : "var(--muted)",
-              fontSize: 12,
+              fontSize: 11,
+              whiteSpace: "nowrap",
             }}
           >
             {item.label}
           </button>
         ))}
       </nav>
+
+      {onboardStep !== null ? (
+        <div
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 70,
+            background: "rgba(0,0,0,0.78)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: 16,
+          }}
+        >
+          <article className="card" style={{ width: "min(380px, 100%)", padding: 16 }}>
+            <p className="brass" style={{ fontSize: 11, margin: 0 }}>
+              Подсказка · {onboardStep + 1}/{ONBOARD_STEPS.length}
+            </p>
+            <h2 style={{ color: "var(--paper)", fontSize: 20, margin: "8px 0" }}>
+              {ONBOARD_STEPS[onboardStep]?.title}
+            </h2>
+            <p className="muted" style={{ fontSize: 14, lineHeight: 1.45 }}>
+              {ONBOARD_STEPS[onboardStep]?.body}
+            </p>
+            <div style={{ display: "flex", gap: 8, marginTop: 16, flexWrap: "wrap" }}>
+              <button type="button" className="btn" onClick={finishOnboard}>
+                Закрыть подсказки
+              </button>
+              <div style={{ flex: 1 }} />
+              {onboardStep < ONBOARD_STEPS.length - 1 ? (
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => setOnboardStep(onboardStep + 1)}
+                >
+                  Далее
+                </button>
+              ) : (
+                <button type="button" className="btn btn-primary" onClick={finishOnboard}>
+                  Готово
+                </button>
+              )}
+            </div>
+          </article>
+        </div>
+      ) : null}
     </div>
   );
 }

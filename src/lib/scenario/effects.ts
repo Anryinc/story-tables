@@ -102,7 +102,11 @@ export type ItemUseOn = {
   addCounters?: { id: string; by: number }[];
   setCounters?: { id: string; value: number }[];
   grantClue?: GrantClueSpec;
+  grantItem?: GrantItemSpec;
   grantState?: GrantStateSpec;
+  clearStateId?: string;
+  setNpcAttitude?: { npcId: string; attitude: string };
+  moveNpcTo?: { npcId: string; locationId: string | null };
   unlockLocationId?: string;
   consume?: boolean;
   requiresFlag?: string;
@@ -155,6 +159,8 @@ export type EndingWhen = ConditionGate & {
   presentedDeductions?: string[];
   /** Deduction id that this character personally presented. */
   presentedDeductionBySelf?: string;
+  /** True if this player presented any deduction on a board. */
+  presentedAnyBySelf?: boolean;
   /** Specific character must have presented this deduction. */
   presentedDeductionBy?: { deductionId: string; characterId: string };
   /** Clue ids that must have been placed on any board (revealed). */
@@ -209,6 +215,15 @@ export type DeductionRule = ConditionGate &
      */
     truth?: boolean;
     unlockLocationId?: string;
+    /**
+     * Soft evidence hint while locked (no answer spoiler), e.g. «нужен документ из конторы».
+     */
+    progressHint?: string;
+    /**
+     * Short player-facing line after presenting: what changed in the world.
+     * Shown in addition to `result`; never labelled true/false.
+     */
+    playerConsequence?: string;
   };
 
 export type EndingRule = {
@@ -225,11 +240,32 @@ export type EndingRule = {
   clearFlags?: string[];
 };
 
+/** Progressive Case-tab hint: vague early, more concrete only after related progress. */
+export type ProgressHintStage = {
+  text: string;
+  requiresAnyFlags?: string[];
+  requiresAllFlags?: string[];
+  /** Player must have visited at least one of these locations. */
+  requiresVisitedAny?: string[];
+  requiresItemId?: string;
+  requiresClueId?: string;
+  minRound?: number;
+  /** Only after the finale window / chamber is in play. */
+  requiresFinaleOpen?: boolean;
+};
+
 /** Secret personal objective on a character, evaluated at ending time. */
 export type SecretObjective = {
   id: string;
   title: string;
   body: string;
+  /**
+   * Soft early hint (goal-level, in-world). Prefer `progressHints` stages when present:
+   * the latest stage whose gates match is shown on the Case tab.
+   */
+  progressHint?: string;
+  /** Ordered vague → concrete. Never name exact finale buttons until requiresFinaleOpen. */
+  progressHints?: ProgressHintStage[];
   /** Shown only to that player when conditions match at finale. */
   successTitle?: string;
   successBody?: string;
@@ -270,6 +306,11 @@ export type EncounterChoice = ConditionGate &
     requiresItemId?: string;
     requiresAbilityId?: string;
     consumeItem?: boolean;
+    /**
+     * Soft reason this choice is available (or why it appears locked).
+     * Shown in UI, e.g. «доступно, потому что у вас вывод о хоре».
+     */
+    availabilityHint?: string;
   };
 
 export type NpcAttitudeVariant = {

@@ -57,6 +57,30 @@ export function TablePage() {
     if (projectId) sessionStorage.setItem("story-tables.project", projectId);
   }, [projectId]);
 
+  // Clear sticky lobby start error once enough roles are claimed (or game started).
+  useEffect(() => {
+    if (!room) return;
+    if (room.status === "playing" || room.status === "ended") {
+      if (err?.includes("минимум")) setErr(null);
+      return;
+    }
+    if (room.status !== "lobby") return;
+    const min = pack?.playersMin ?? 2;
+    const claimed =
+      room.takenCharacterIds.length ||
+      (room.party ?? []).filter((p) => p.playing || Boolean(p.name)).length;
+    const playingSeats = (room.party ?? []).filter((p) => p.playing).length;
+    if ((claimed >= min || playingSeats >= min) && err?.includes("минимум")) {
+      setErr(null);
+    }
+  }, [
+    room?.status,
+    room?.takenCharacterIds.length,
+    room?.party,
+    pack?.playersMin,
+    err,
+  ]);
+
   useEffect(() => {
     if (!pack || !code) return;
 
@@ -203,6 +227,15 @@ export function TablePage() {
           optionId: msg.optionId,
         });
         result = { t: "actionResult", ok: r.ok, error: r.error };
+      } else if (msg.t === "inspect") {
+        const r = current.explore(msg.clientId, {
+          type: "inspect",
+          targetId: msg.targetId,
+        });
+        result = { t: "actionResult", ok: r.ok, error: r.error };
+      } else if (msg.t === "openEncounter") {
+        const r = current.openEncounter(msg.clientId, msg.presenceId);
+        result = { t: "actionResult", ok: r.ok, error: r.error };
       } else if (msg.t === "intent") {
         const r = current.submitIntent(msg.clientId, msg.intent);
         result = { t: "actionResult", ok: r.ok, error: r.error };
@@ -213,6 +246,8 @@ export function TablePage() {
         current.clearIntent(msg.clientId);
       } else if (msg.t === "dismissPopup") {
         current.dismissPopup(msg.clientId, msg.popupId);
+      } else if (msg.t === "dismissAllPopups") {
+        current.dismissAllPopups(msg.clientId);
       }
       try {
         conn.send(result);
@@ -286,8 +321,13 @@ export function TablePage() {
       {topPopup ? (
         <PopupModal
           popup={topPopup}
+          queueLength={room.myPopups?.length ?? 1}
           onDismiss={() => {
             engineRef.current?.dismissPopup(clientId, topPopup.id);
+            pushAll();
+          }}
+          onDismissAll={() => {
+            engineRef.current?.dismissAllPopups(clientId);
             pushAll();
           }}
         />
@@ -481,6 +521,32 @@ export function TablePage() {
                   ) : null}
                 </div>
               ))}
+              {room.status === "playing" && (room.waitingPlayers?.length ?? 0) > 0 ? (
+                <div style={{ marginTop: 12, display: "grid", gap: 8 }}>
+                  <p className="muted" style={{ fontSize: 13, margin: 0 }}>
+                    Не сдали ход:{" "}
+                    {room.waitingPlayers!
+                      .map((w) => (w.locationName ? `${w.name} (${w.locationName})` : w.name))
+                      .join(", ")}
+                  </p>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    style={{ height: 36 }}
+                    onClick={() => {
+                      const eng = engineRef.current as
+                        | (TurnEngine & {
+                            forcePassWaiting?: (hostId: string) => { ok: boolean; error?: string };
+                          })
+                        | null;
+                      eng?.forcePassWaiting?.(clientId);
+                      pushAll();
+                    }}
+                  >
+                    Закрыть раунд (пропустить ожидающих)
+                  </button>
+                </div>
+              ) : null}
             </div>
           </section>
         ) : null}
@@ -523,8 +589,16 @@ export function TablePage() {
               type="button"
               className="btn btn-primary"
               style={{ width: "100%", marginTop: 16 }}
-              disabled={!room.takenCharacterIds.length}
+              disabled={
+                !room.takenCharacterIds.length ||
+                room.takenCharacterIds.length < (pack.playersMin ?? 2)
+              }
               onClick={() => {
+                const min = pack.playersMin ?? 2;
+                if (room.takenCharacterIds.length < min) {
+                  setErr(`Нужно минимум ${min} игроков`);
+                  return;
+                }
                 const r = engineRef.current?.start(clientId);
                 if (r && !r.ok) setErr(r.error ?? "Ошибка");
                 else setErr(null);
@@ -544,10 +618,12 @@ export function TablePage() {
                   pushAll();
                 }}
                 onInspect={(inspectId) => {
-                  engineRef.current?.submitIntent(clientId, {
+                  const r = engineRef.current?.explore(clientId, {
                     type: "inspect",
                     targetId: inspectId,
                   });
+                  if (r && !r.ok) setErr(r.error ?? "Ошибка");
+                  else setErr(null);
                   pushAll();
                 }}
                 onTalk={(npcId, optionId) => {
@@ -556,6 +632,12 @@ export function TablePage() {
                     npcId,
                     optionId,
                   });
+                  pushAll();
+                }}
+                onPresence={(presenceId) => {
+                  const r = engineRef.current?.openEncounter(clientId, presenceId);
+                  if (r && !r.ok) setErr(r.error ?? "Ошибка");
+                  else setErr(null);
                   pushAll();
                 }}
                 onShare={(memoryId, to) => {

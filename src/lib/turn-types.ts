@@ -11,6 +11,8 @@ export type ActionIntent =
   | { type: "give"; itemId: string; toClientId: string }
   | { type: "use_item"; itemId: string; useOnId: string; targetId?: string }
   | { type: "encounter"; presenceId: string; choiceId: string }
+  | { type: "finale_vote"; vote: "aye" | "nay" | "betray" }
+  | { type: "bandage" }
   | { type: "board_open" }
   | { type: "board_join" }
   | { type: "board_place"; clueId: string }
@@ -100,7 +102,11 @@ export type InventoryItem = {
     addCounters?: { id: string; by: number }[];
     setCounters?: { id: string; value: number }[];
     grantClue?: Clue;
+    grantItem?: InventoryItem;
     grantState?: ActorState;
+    clearStateId?: string;
+    setNpcAttitude?: { npcId: string; attitude: string };
+    moveNpcTo?: { npcId: string; locationId: string | null };
     unlockLocationId?: string;
     consume?: boolean;
     requiresFlag?: string;
@@ -155,6 +161,10 @@ export type CharacterOption = {
   /** Личное имя. Пустое на карточке рисуется прочерком. */
   givenName?: string;
   blurb: string;
+  /** Краткая вводная для игрока (если задана — вместо blurb в деле). */
+  briefing?: string;
+  /** Личная цель персонажа на партию. */
+  personalGoal?: { title: string; body: string; progressHint?: string };
   /** Путь и последовательность, если заданы. */
   pathway?: string;
   abilities: CharacterAbilityLine[];
@@ -177,6 +187,10 @@ export type SceneHotspot = {
   talkOptions?: { id: string; label: string; veracity?: "truth" | "lie" }[];
   pathway?: string;
   framing?: SceneFraming;
+  /** Entity encounter presence (inspect/talk routes to encounter when wired). */
+  presenceId?: string;
+  /** World-scoped inspect: another player may claim it first. */
+  contested?: boolean;
 };
 
 export type PartySeatView = {
@@ -196,13 +210,48 @@ export type EndingView = {
   body: string;
   personal?: { title: string; body: string } | null;
   stopGame?: boolean;
+  /** Revealed when a sabotage/betrayal changed the group outcome. */
+  betrayal?: { name: string; role: string; summary: string } | null;
 };
 
 export type EncounterView = {
   presenceId: string;
   title: string;
   body: string;
-  choices: { id: string; label: string }[];
+  choices: {
+    id: string;
+    label: string;
+    /** Why this button appears for you (gated choices). */
+    availabilityHint?: string;
+    /** Present when the choice exists but you lack the gate — shown disabled. */
+    locked?: boolean;
+    lockHint?: string;
+  }[];
+};
+
+/** Group confirmation for a chamber/finale decision that would end the game. */
+export type FinaleProposalView = {
+  presenceId: string;
+  choiceId: string;
+  label: string;
+  consequence: string;
+  proposedByName: string;
+  locationName: string;
+  /** Plain-language voting rule shown in the UI. */
+  ruleText: string;
+  /** Ayes needed among those present (unanimous). */
+  ayesNeeded: number;
+  ayesCount: number;
+  naysCount: number;
+  betrayCount: number;
+  /** Rounds left before timeout resolves the proposal. */
+  roundsLeft: number;
+  /** What happens on timeout / tie. */
+  timeoutRule: string;
+  presentNames: string[];
+  votes: { name: string; vote: "aye" | "nay" | "betray" | null; here: boolean }[];
+  myVote: "aye" | "nay" | "betray" | null;
+  canVote: boolean;
 };
 
 export type MapLocationView = {
@@ -214,6 +263,8 @@ export type MapLocationView = {
   visited: boolean;
   current: boolean;
   locked: boolean;
+  /** How to reach an unlocked place that is not an adjacent exit. */
+  routeHint?: string | null;
 };
 
 export type BoardClueView = {
@@ -241,6 +292,15 @@ export type BoardDeductionView = {
   presented: boolean;
   presentedByName?: string;
   presentedByCharacterId?: string | null;
+  /** Soft progress toward unlocking (no truth leak). */
+  progress?: { have: number; need: number };
+  progressHint?: string;
+  /** Hidden until the player holds at least one related clue. */
+  revealed?: boolean;
+  /** After presenting: what changed (place/dialogue/event). */
+  consequence?: string;
+  /** Soft nudge toward personal goal — never says true/false. */
+  personalProgress?: string;
 };
 
 export type BoardLogView = {
@@ -298,6 +358,8 @@ export type TurnSnapshot = {
   myIntent: ActionIntent | null;
   intentsReady: number;
   intentsNeeded: number;
+  /** Host/party: who still needs to submit a turn this round. */
+  waitingPlayers?: { clientId: string; name: string; locationName: string | null }[];
   myClues: Clue[];
   myJournal: JournalEntry[];
   myMemories: Memory[];
@@ -317,6 +379,8 @@ export type TurnSnapshot = {
   ending?: EndingView | null;
   /** Pending entity encounter requiring a choice. */
   pendingEncounter?: EncounterView | null;
+  /** Group confirmation for a finale-defining choice. */
+  finaleProposal?: FinaleProposalView | null;
   /** Player is dead/unconscious and skipped in resolveRound. */
   eliminated?: boolean;
   /** Host can skip this seat. */
@@ -325,4 +389,6 @@ export type TurnSnapshot = {
   deductionBoard?: DeductionBoardView | null;
   /** Host-only: all active boards without private slices. */
   hostBoards?: HostBoardView[];
+  /** One sentence: how the case ends (spoiler-free framing). */
+  caseHowEnds?: string;
 };
