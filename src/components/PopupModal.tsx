@@ -20,7 +20,7 @@ export function PopupModal({
         style={{
           position: "fixed",
           inset: 0,
-          zIndex: 50,
+          zIndex: 80,
           background: "rgba(0,0,0,0.82)",
           display: "flex",
           alignItems: "center",

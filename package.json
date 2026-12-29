@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "tsx scripts/full-test.ts && tsx scripts/capabilities-test.ts && tsx scripts/clear-air-test.ts && tsx scripts/encounter-resolve-test.ts && tsx scripts/unlock-path-test.ts",
+    "test": "tsx scripts/full-test.ts && tsx scripts/capabilities-test.ts && tsx scripts/clear-air-test.ts && tsx scripts/encounter-resolve-test.ts && tsx scripts/unlock-path-test.ts && tsx scripts/reader-policy-test.ts",
     "test:full": "tsx scripts/full-test.ts",
     "test:capabilities": "tsx scripts/capabilities-test.ts",
     "validate": "tsx scripts/validate-scenario.ts",

@@ -9,7 +9,8 @@ export const deductions: DeductionRule[] = [
     requiresAnyClueIds: ["clue_main_shaw_jacket", "clue_main_lullaby_anchor", "clue_main_medical_notes"],
     requiresClueCount: 1,
     progressHint: "Нужна медная улика с ладони Шоу и ещё одна зацепка из ночлежки или квартиры семьи",
-    playerConsequence: "Первая насосная у Тассока теперь на карте — туда можно идти через завод или мост.",
+    playerConsequence:
+      "Первая насосная у Тассока на карте. Идите туда (завод или мост), осмотрите станцию и спускайтесь в канализацию: коллектор → затопленный переход → галерея → Камера хора.",
     result:
       "Стружка красной меди с внутренней нарезкой в кулаке Питера Шоу указывает на ночные продувки в Первой насосной станции у Тассока. Именно там трубы начинают петь.",
     setFlags: ["ded_pump_origin_done"],
@@ -101,7 +102,8 @@ export const deductions: DeductionRule[] = [
     title: "Кто на самом деле стоит за экспериментами над памятью?",
     truth: true,
     progressHint: "Нужны три улики из лечебницы, перчаток или протоколов",
-    playerConsequence: "Маска Крейн трещит — ждите её следующий шаг.",
+    playerConsequence:
+      "Маска Крейн трещит. Она уходит в Камеру хора — спускайтесь следом и коснитесь сосуда, чтобы обезвредить её или иначе остановить сеть.",
     requiresAnyClueIds: [
       "clue_main_crane_protocols",
       "clue_main_infirmary_transfers",
@@ -123,7 +125,8 @@ export const deductions: DeductionRule[] = [
     title: "Что произойдёт в 20:00, когда откроют главный клапан?",
     truth: true,
     progressHint: "Нужны трубы и документ/список с выставки",
-    playerConsequence: "Ясно, что узлов два — ищите Башню и Камеру.",
+    playerConsequence:
+      "Узлов два: вентиляционная Башня на выставке (стравить маховик) и Камера хора под рекой (спуск с насосной через канализацию). Без обоих город не устоит.",
     requiresClueIds: ["clue_main_acoustic_pipes"],
     requiresAnyClueIds: ["clue_main_crane_protocols", "clue_side1_expo_crates", "clue_side3_banquet_list"],
     requiresClueCount: 1,

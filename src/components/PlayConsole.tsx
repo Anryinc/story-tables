@@ -114,6 +114,10 @@ export function PlayConsole({
     setOnboardStep((prev) => (prev === null ? 0 : prev));
   }, [room.status, room.projectId, room.myPopups?.length]);
 
+  useEffect(() => {
+    if (room.status === "ended" || room.ending) setNpc(null);
+  }, [room.status, room.ending]);
+
   const finishOnboard = () => {
     onboardDone.current = true;
     try {
@@ -213,9 +217,11 @@ export function PlayConsole({
         </article>
       ) : null}
 
-      {room.pendingEncounter && !room.myIntent ? (
-        <article className="card" style={{ marginBottom: 12 }}>
-          <p className="brass" style={{ fontSize: 11, margin: 0 }}>Встреча</p>
+      {room.pendingEncounter && !room.myIntent && room.status !== "ended" && !room.ending ? (
+        <article className="card" style={{ marginBottom: 12, borderColor: /финал/i.test(room.pendingEncounter.choices.map((c) => c.label).join(" ")) ? "var(--brass)" : undefined }}>
+          <p className="brass" style={{ fontSize: 11, margin: 0 }}>
+            {room.pendingEncounter.choices.some((c) => /финал/i.test(c.label)) ? "Встреча · выбор финала" : "Встреча"}
+          </p>
           <h2 style={{ color: "var(--paper)", fontSize: 18, margin: "4px 0" }}>{room.pendingEncounter.title}</h2>
           <p className="muted" style={{ fontSize: 14 }}>{room.pendingEncounter.body}</p>
           <div style={{ display: "grid", gap: 8, marginTop: 8 }}>
@@ -223,7 +229,7 @@ export function PlayConsole({
               <button
                 key={c.id}
                 type="button"
-                className="btn"
+                className={/финал/i.test(c.label) ? "btn btn-primary" : "btn"}
                 style={{ height: "auto", padding: 12, textAlign: "left" }}
                 onClick={() =>
                   onIntent({
@@ -238,6 +244,15 @@ export function PlayConsole({
             ))}
           </div>
         </article>
+      ) : null}
+
+      {room.status === "playing" && (room.waitingPlayers?.length ?? 0) > 0 ? (
+        <p className="faint" style={{ fontSize: 12, marginBottom: 8, lineHeight: 1.4 }}>
+          Ждём ход:{" "}
+          {room.waitingPlayers!
+            .map((p) => (p.locationName ? `${p.name} (${p.locationName})` : p.name))
+            .join(" · ")}
+        </p>
       ) : null}
 
       {room.eliminated ? (
@@ -346,7 +361,9 @@ export function PlayConsole({
             Переход и способность тратят ход; осмотр и разговор обычно нет. Раунд закрывается, когда ход сдали все.
           </p>
           <h2 style={{ fontSize: 13, color: "var(--brass)", marginTop: 16 }}>Куда идти</h2>
-          {room.myIntent ? (
+          {room.status === "ended" || room.ending ? (
+            <p className="muted" style={{ fontSize: 13 }}>Дело закрыто — примите финал во всплывающем окне.</p>
+          ) : room.myIntent ? (
             <div style={{ display: "grid", gap: 8 }}>
               <p className="muted" style={{ fontSize: 13, margin: 0 }}>
                 Ход сдан: {intentLabel(room.myIntent, room.availableActions)}
@@ -751,7 +768,17 @@ export function PlayConsole({
                           ) : null}
                         </div>
                         {!p.locked && p.routeHint ? (
-                          <p className="faint" style={{ fontSize: 12, margin: "4px 0 0" }}>
+                          <p
+                            className="faint"
+                            style={{
+                              fontSize: 12,
+                              margin: "4px 0 0",
+                              lineHeight: 1.4,
+                              whiteSpace: "normal",
+                              overflowWrap: "anywhere",
+                              wordBreak: "break-word",
+                            }}
+                          >
                             {p.routeHint}
                           </p>
                         ) : null}
@@ -1084,12 +1111,12 @@ export function PlayConsole({
         </div>
       ) : null}
 
-      {liveNpc ? (
+      {liveNpc && room.status !== "ended" && !room.ending ? (
         <div
           style={{
             position: "fixed",
             inset: 0,
-            zIndex: 60,
+            zIndex: 40,
             background: "rgba(0,0,0,0.72)",
             display: "flex",
             alignItems: "flex-end",
@@ -1215,10 +1242,14 @@ export function PlayConsole({
       <nav
         className="play-console-tabs"
         style={{
-          padding: "8px 8px calc(8px + env(safe-area-inset-bottom))",
+          padding: "6px 4px calc(6px + env(safe-area-inset-bottom))",
           background: "#0c0b0a",
           borderTop: "1px solid var(--line)",
           flex: "0 0 auto",
+          display: "flex",
+          gap: 2,
+          overflowX: "auto",
+          WebkitOverflowScrolling: "touch",
         }}
       >
         {TABS.map((item) => (
@@ -1227,8 +1258,8 @@ export function PlayConsole({
             type="button"
             onClick={() => setTab(item.id)}
             style={{
-              flex: "0 0 auto",
-              minWidth: 52,
+              flex: "1 0 auto",
+              minWidth: 44,
               height: 40,
               padding: "0 8px",
               borderRadius: 10,

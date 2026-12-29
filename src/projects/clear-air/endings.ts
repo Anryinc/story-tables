@@ -87,10 +87,20 @@ const personal: EndingPerPlayer[] = [
     when: { endingId: "end_hidden_price", requiresFlag: "arthur_debt_cleared" },
   },
   {
+    id: "po_arthur_presented_no_debt",
+    characterId: "char_arthur",
+    title: "В долгах и в тени",
+    body: "Вы сами вынесли вывод на Доску, но расписка так и не сгорела — без закрытого долга полоса всё равно не ваша. Закройте долг у Пайка, через Мэри или сигналом в Камере.",
+    when: {
+      hideIfFlag: "arthur_debt_cleared",
+      presentedAnyBySelf: true,
+    },
+  },
+  {
     id: "po_arthur_fail",
     characterId: "char_arthur",
     title: "В долгах и в тени",
-    body: "Вывод оформил кто-то другой, а расписка так и не сгорела. Или сенсация привлекла тех, кто не любит свидетелей.",
+    body: "Не сложились два условия разом: ваш ключевой вывод (Крейн или Мерроу) на Доске и закрытый долг. Один без другого оставляет вас в тени.",
     when: { hideIfFlag: "arthur_debt_cleared" },
   },
   {

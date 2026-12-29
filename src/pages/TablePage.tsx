@@ -497,6 +497,32 @@ export function TablePage() {
                   ) : null}
                 </div>
               ))}
+              {room.status === "playing" && (room.waitingPlayers?.length ?? 0) > 0 ? (
+                <div style={{ marginTop: 12, display: "grid", gap: 8 }}>
+                  <p className="muted" style={{ fontSize: 13, margin: 0 }}>
+                    Не сдали ход:{" "}
+                    {room.waitingPlayers!
+                      .map((w) => (w.locationName ? `${w.name} (${w.locationName})` : w.name))
+                      .join(", ")}
+                  </p>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    style={{ height: 36 }}
+                    onClick={() => {
+                      const eng = engineRef.current as
+                        | (TurnEngine & {
+                            forcePassWaiting?: (hostId: string) => { ok: boolean; error?: string };
+                          })
+                        | null;
+                      eng?.forcePassWaiting?.(clientId);
+                      pushAll();
+                    }}
+                  >
+                    Закрыть раунд (пропустить ожидающих)
+                  </button>
+                </div>
+              ) : null}
             </div>
           </section>
         ) : null}

@@ -499,8 +499,68 @@ export class TurnEngine {
     return { ok: true as const };
   }
 
+  /** Host closes the round by waiting for every seat that has not submitted. */
+  forcePassWaiting(hostId: string) {
+    if (hostId !== this.hostClientId) return { ok: false as const, error: "Только хост" };
+    if (this.phase !== "planning") return { ok: false as const, error: "Нельзя" };
+    for (const s of this.activePlayers()) {
+      if (this.intents.has(s.clientId)) continue;
+      this.intents.set(s.clientId, { type: "wait" });
+      this.skipped.add(s.clientId);
+    }
+    this.emit();
+    if (this.activePlayers().every((s) => this.intents.has(s.clientId))) this.resolveRound();
+    return { ok: true as const };
+  }
+
   skipPlayer(hostId: string, targetId: string) {
     return this.forcePass(hostId, targetId);
+  }
+
+  private itemUseNudged = new Set<string>();
+
+  /** Soft toast when a held item can be used here or on an NPC in scene. */
+  private nudgeItemUses(clientId: string) {
+    if (this.phase !== "planning" || this.gameEnded) return;
+    const loc = this.locationOf.get(clientId);
+    if (!loc) return;
+    const items = this.itemsOf.get(clientId) ?? [];
+    const ctx = this.gateCtx(clientId);
+    const hereNpcs = new Set((this.graph.locations[loc]?.npcs ?? []).map((n) => n.id));
+    for (const item of items) {
+      for (const use of item.useOn ?? []) {
+        if (!gateOpen(use, this.flags, ctx)) continue;
+        let ready = false;
+        let detail = "";
+        if (use.targetKind === "location" && use.targetId === loc) {
+          ready = true;
+          detail = `Здесь можно: «${use.label}».`;
+        } else if (use.targetKind === "npc" && use.targetId && hereNpcs.has(use.targetId)) {
+          ready = true;
+          detail = `Рядом тот, на кого действует «${use.label}».`;
+        } else if (use.targetKind === "location" && use.targetId) {
+          const exits = availableExits(this.graph, loc, this.flags, ctx);
+          if (exits.some((e) => e.to === use.targetId && !this.isLocationLocked(e.to))) {
+            const key = `adj:${clientId}:${item.id}:${use.id}:${use.targetId}`;
+            if (this.itemUseNudged.has(key)) continue;
+            this.itemUseNudged.add(key);
+            this.pushPopup(
+              clientId,
+              item.title,
+              `Рядом место для «${use.label}»: ${locationName(this.graph, use.targetId)}.`,
+              this.round,
+              item.imageUrl,
+            );
+          }
+          continue;
+        }
+        if (!ready) continue;
+        const key = `here:${clientId}:${item.id}:${use.id}:${loc}`;
+        if (this.itemUseNudged.has(key)) continue;
+        this.itemUseNudged.add(key);
+        this.pushPopup(clientId, item.title, detail, this.round, item.imageUrl);
+      }
+    }
   }
 
   clearIntent(clientId: string) {
@@ -779,8 +839,15 @@ export class TurnEngine {
     imageUrl?: string,
     kind?: "talk" | "ending" | "encounter",
   ) {
+    const notice = { id: newId(), title, body, round, imageUrl, kind };
+    if (kind === "ending") {
+      // Finale must not sit under talk/encounter sheets — clear queue and pending UI.
+      this.popupsOf.set(clientId, [notice]);
+      this.pendingEncounter.delete(clientId);
+      return;
+    }
     const list = this.popupsOf.get(clientId) ?? [];
-    list.push({ id: newId(), title, body, round, imageUrl, kind });
+    list.push(notice);
     this.popupsOf.set(clientId, list);
   }
 
@@ -896,6 +963,7 @@ export class TurnEngine {
         this.lastResultOf.set(s.clientId, `Вы в локации: ${name}`);
         this.firePresences(s.clientId, intent.toLocationId, "enter");
         this.fireReactions(s.clientId, "enter");
+        this.nudgeItemUses(s.clientId);
       }
     }
     for (const s of this.activePlayers()) {
@@ -1135,6 +1203,9 @@ export class TurnEngine {
         (p) => p.deductionId === when.presentedDeductionBySelf && p.byClientId === clientId,
       )) return false;
     }
+    if (when.presentedAnyBySelf && clientId) {
+      if (!this.presentedDeductions.some((p) => p.byClientId === clientId)) return false;
+    }
     if (when.presentedDeductionBy) {
       if (!this.presentedDeductions.some(
         (p) =>
@@ -1324,6 +1395,8 @@ export class TurnEngine {
       if (ending.stopGame) {
         this.gameEnded = true;
         this.phase = "ended";
+        this.pendingEncounter.clear();
+        this.intents.clear();
       }
       break;
     }
@@ -2368,7 +2441,10 @@ export class TurnEngine {
       }
     }
     if (!related.length) {
-      return `Личная цель «${obj.title}»: этот вывод пока не сдвигает вашу ставку — продолжайте собирать своё.`;
+      const tip = obj.progressHint?.trim();
+      return tip
+        ? `Личная цель «${obj.title}»: этот вывод пока не сдвигает вашу ставку. ${tip}`
+        : `Личная цель «${obj.title}»: этот вывод пока не сдвигает вашу ставку — продолжайте собирать своё.`;
     }
     return `Личная цель «${obj.title}»: дело сдвинулось в вашу сторону — держите курс.`;
   }
@@ -2482,13 +2558,31 @@ export class TurnEngine {
         active.some((p) => p.clientId === id),
       ).length,
       intentsNeeded: active.length,
+      waitingPlayers:
+        status === "playing"
+          ? active
+              .filter((s) => !this.intents.has(s.clientId))
+              .map((s) => {
+                const ch = s.characterId ? this.charById(s.characterId) : null;
+                const at = this.locationOf.get(s.clientId);
+                return {
+                  clientId: s.clientId,
+                  name: ch?.givenName || s.displayName,
+                  locationName: at ? locationName(this.graph, at) : null,
+                };
+              })
+          : [],
       myClues: this.cluesOf.get(clientId) ?? [],
       myJournal: this.journalOf.get(clientId) ?? [],
       myMemories: this.memoriesOf.get(clientId) ?? [],
       myItems: this.itemsOf.get(clientId) ?? [],
       myStates: this.statesOf.get(clientId) ?? [],
       shareBoard: this.visibleShares(clientId),
-      myPopups: this.popupsOf.get(clientId) ?? [],
+      myPopups: (() => {
+        const list = [...(this.popupsOf.get(clientId) ?? [])];
+        list.sort((a, b) => Number(b.kind === "ending") - Number(a.kind === "ending"));
+        return list;
+      })(),
       lastResult: this.lastResultOf.get(clientId) ?? null,
       lastPublicEvent: this.lastPublicEvent,
       travelTo: Object.entries(this.graph.locations)
@@ -2497,7 +2591,10 @@ export class TurnEngine {
       locationMap: this.locationMapFor(clientId),
       party: clientId === this.hostClientId ? this.partyView() : undefined,
       ending: this.endingByClient.get(clientId) ?? null,
-      pendingEncounter: this.pendingEncounter.get(clientId) ?? null,
+      pendingEncounter:
+        this.gameEnded || this.endingByClient.has(clientId)
+          ? null
+          : this.pendingEncounter.get(clientId) ?? null,
       eliminated: this.isEliminated(clientId),
       canSkip: clientId === this.hostClientId,
       deductionBoard: this.deductionBoardFor(clientId),

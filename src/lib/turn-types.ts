@@ -321,6 +321,8 @@ export type TurnSnapshot = {
   myIntent: ActionIntent | null;
   intentsReady: number;
   intentsNeeded: number;
+  /** Host/party: who still needs to submit a turn this round. */
+  waitingPlayers?: { clientId: string; name: string; locationName: string | null }[];
   myClues: Clue[];
   myJournal: JournalEntry[];
   myMemories: Memory[];

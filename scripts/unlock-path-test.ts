@@ -218,7 +218,7 @@ console.log("unlock-path + pacing…");
   const deadline = compiled.initialCounters?.cnt_launch_deadline ?? 24;
   const mid = compiled.worldEvents?.find((e) => e.id === "ev_mid_pressure")?.minRound ?? 12;
   const late = compiled.worldEvents?.find((e) => e.id === "ev_late_pressure")?.minRound ?? 18;
-  const finale = compiled.worldEvents?.find((e) => e.id === "ev_finale_window")?.minRound ?? 22;
+  const finale = compiled.worldEvents?.find((e) => e.id === "ev_finale_window")?.minRound ?? 20;
 
   // Efficient path estimate: 1 round for first clues + board, ~clinic_hops move rounds,
   // ~pump hops, then mid/late pressure before guaranteed finale window.

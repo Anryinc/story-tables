@@ -113,6 +113,7 @@ function lintClearAirPlayerText(doc: ScenarioDocument, issues: Issue[]) {
     if (secret) {
       lintPlayerText(secret.title, `character ${c.id}.secret.title`, issues);
       lintPlayerText(secret.body, `character ${c.id}.secret.body`, issues);
+      lintPlayerText(secret.progressHint, `character ${c.id}.secret.progressHint`, issues);
       lintPlayerText(secret.successTitle, `character ${c.id}.secret.successTitle`, issues);
       lintPlayerText(secret.successBody, `character ${c.id}.secret.successBody`, issues);
       lintPlayerText(secret.failTitle, `character ${c.id}.secret.failTitle`, issues);

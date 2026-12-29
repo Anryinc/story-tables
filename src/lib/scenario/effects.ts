@@ -159,6 +159,8 @@ export type EndingWhen = ConditionGate & {
   presentedDeductions?: string[];
   /** Deduction id that this character personally presented. */
   presentedDeductionBySelf?: string;
+  /** True if this player presented any deduction on a board. */
+  presentedAnyBySelf?: boolean;
   /** Specific character must have presented this deduction. */
   presentedDeductionBy?: { deductionId: string; characterId: string };
   /** Clue ids that must have been placed on any board (revealed). */
@@ -243,6 +245,8 @@ export type SecretObjective = {
   id: string;
   title: string;
   body: string;
+  /** Soft hint when a conclusion does not advance this goal (no truth spoilers). */
+  progressHint?: string;
   /** Shown only to that player when conditions match at finale. */
   successTitle?: string;
   successBody?: string;
