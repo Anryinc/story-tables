@@ -52,7 +52,7 @@ export const clearAirScenario: ScenarioDocument = {
     playersMin: 2,
     playersMax: 6,
     status: "playable",
-    version: "1.1.1",
+    version: "1.1.2",
     updatedAt: "2026-12-30T00:00:00.000Z",
   },
   loreBaseId: "lotm",

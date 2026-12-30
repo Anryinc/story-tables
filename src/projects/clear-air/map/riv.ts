@@ -52,7 +52,7 @@ export const riv: Part = {
         mapX: 56,
         mapY: 18,
         sceneObjects: [
-      pinNpc("pin_riv_bridge_pub_npc_greave_0", "npc_greave", "Альфред Грив", 26, 58, {"crop": "half", "scale": 0.98, "anchor": "bottom", "zIndex": 3, "flipX": false}, { minRound: 3, maxRound: 10, url: "/clear-air/npc/npc_greave.png" }),
+      pinNpc("pin_riv_bridge_pub_npc_greave_0", "npc_greave", "Альфред Грив", 26, 60, {"crop": "half", "scale": 0.95, "anchor": "bottom", "zIndex": 3, "flipX": false}, { minRound: 3, maxRound: 10, url: "/clear-air/npc/npc_greave.png" }),
       pinNpc("pin_riv_bridge_pub_npc_delacroix_1", "npc_delacroix", "Анри Делакруа", 72, 56, {"crop": "half", "scale": 0.92, "anchor": "bottom", "zIndex": 2, "flipX": true}, { minRound: 1, maxRound: 12, url: "/clear-air/npc/npc_delacroix.png" }),
       pinInspect("pin_clue_side1_delacroix_wine", "ins_clue_side1_delacroix_wine", "Накладные «виноторговца» Анри Делакруа", 18, 72),
       pinInspect("pin_riv_bridge_pub_char_victor", "ins_riv_bridge_pub_char_victor", "Заметить", 80, 40, { requiresCharacterId: "char_victor" }),
@@ -118,6 +118,7 @@ export const riv: Part = {
         inspectLabel: "Осмотреть: Видение из поющего стекла",
         inspectResult: CLUES.clue_main_choir_vision.body,
         grantClue: CLUES.clue_main_choir_vision,
+        setFlags: ["learned_choir_name"],
         once: true,
       },
     ),

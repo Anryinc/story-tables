@@ -2,6 +2,7 @@
 """Composite clear-air scene pins into before/after contact sheets.
 
 Mirrors pinNpc() sizing and LocationScene bottom-anchored crop framing.
+Labels each cell with location id and per-figure crop.
 """
 from __future__ import annotations
 
@@ -14,11 +15,14 @@ from PIL import Image, ImageDraw, ImageFont
 ROOT = Path(__file__).resolve().parents[1]
 PUBLIC = ROOT / "public" / "clear-air"
 OUT = Path("/opt/cursor/artifacts")
-CELL_W, CELL_H = 480, 270
+CELL_W, CELL_H = 520, 310
 COLS = 4
 
 PIN_RE = re.compile(
     r'pinNpc\(\s*"([^"]+)"\s*,\s*"([^"]+)"\s*,\s*"([^"]+)"\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*(\{[^}]*\})\s*,\s*(\{[^}]*\})',
+)
+ENTITY_RE = re.compile(
+    r'pinEntity\(\s*"([^"]+)"\s*,\s*"([^"]+)"\s*,\s*"([^"]+)"\s*,\s*"([^"]+)"\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*(\{[^}]*\})',
 )
 
 FULL_LENGTH = re.compile(r"/npc_(holt|maid|nighthawk|orderly_waiter)\.png(?:$|\?)|_full\.|/entity/")
@@ -79,9 +83,11 @@ def parse_extra(obj: str) -> dict:
 
 def rooms_from_text(text: str) -> list[dict]:
     rooms = []
-    for m in re.finditer(r'room\(\s*"([^"]+)"', text):
+    matches = list(re.finditer(r'room\(\s*"([^"]+)"', text))
+    for i, m in enumerate(matches):
         loc = m.group(1)
-        chunk = text[m.start() : m.start() + 4000]
+        end = matches[i + 1].start() if i + 1 < len(matches) else min(len(text), m.start() + 8000)
+        chunk = text[m.start() : end]
         title_m = re.search(r'title:\s*"([^"]+)"', chunk)
         bg_m = re.search(r'background:\s*"([^"]+)"', chunk)
         if not title_m or not bg_m:
@@ -99,6 +105,19 @@ def rooms_from_text(text: str) -> list[dict]:
                     "y": int(pm.group(5)),
                     **framing,
                     **extra,
+                }
+            )
+        for em in ENTITY_RE.finditer(chunk):
+            framing = parse_framing(em.group(7))
+            pins.append(
+                {
+                    "id": em.group(1),
+                    "npc": em.group(2),
+                    "label": em.group(3),
+                    "x": int(em.group(5)),
+                    "y": int(em.group(6)),
+                    "url": em.group(4),
+                    **framing,
                 }
             )
         if pins:
@@ -140,34 +159,28 @@ def place_figure(canvas: Image.Image, pin: dict, cell: tuple[int, int, int, int]
     crop = pin["crop"]
     scale = pin["scale"]
     base_w, base_h = crop_wh(crop)
-    # pinNpc stores top-left after centering on (x,y) foot point
     pin_w = base_w * scale
     pin_h = base_h * scale
     pin_left = pin["x"] - base_w / 2 - (pin_w - base_w) / 2
-    # bottom anchor: foot at y
-    pin_top = pin["y"] - pin_h
     pin_bottom = pin["y"]
 
     vis = visible_fraction(crop, url)
     zoom = crop_zoom(crop)
-    # Clip width in % of scene
     clip_w_pct = pin_w * zoom
-    # Height from aspect + visible fraction
-    aspect = fig.width / max(fig.height, 1)
-    # When cropping, show only top `vis` of the image
     if vis < 0.999:
         crop_h = int(fig.height * vis)
         fig = fig.crop((0, 0, fig.width, crop_h))
-        aspect = fig.width / max(fig.height, 1)
-
+    aspect = fig.width / max(fig.height, 1)
     draw_w = int(cw * clip_w_pct / 100)
     draw_h = int(draw_w / max(aspect, 0.01))
     fig = fig.resize((max(1, draw_w), max(1, draw_h)), Image.Resampling.LANCZOS)
 
     center_x = cx + int(cw * (pin_left + pin_w / 2) / 100)
-    # bottom-anchored
     px = center_x - draw_w // 2
-    py = cy + int(ch * pin_bottom / 100) - draw_h
+    if pin.get("anchor") == "center":
+        py = cy + int(ch * pin["y"] / 100) - draw_h // 2
+    else:
+        py = cy + int(ch * pin_bottom / 100) - draw_h
     canvas.alpha_composite(fig, (px, py))
 
 
@@ -175,41 +188,51 @@ def render_sheet(rooms: list[dict], out_path: Path, label: str) -> None:
     rooms = sorted(rooms, key=lambda r: r["id"])
     n = len(rooms)
     rows = (n + COLS - 1) // COLS
-    sheet = Image.new("RGBA", (COLS * CELL_W, rows * CELL_H + 36), (24, 22, 20, 255))
+    sheet = Image.new("RGBA", (COLS * CELL_W, rows * CELL_H + 40), (24, 22, 20, 255))
     draw = ImageDraw.Draw(sheet)
     try:
-        font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 14)
-        small = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 11)
+        font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 13)
+        small = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 10)
     except OSError:
         font = ImageFont.load_default()
         small = font
-    draw.text((12, 10), f"clear-air scene figures — {label} ({n} rooms)", fill=(220, 200, 160), font=font)
+    draw.text(
+        (12, 10),
+        f"clear-air figures — {label} ({n} rooms with NPC/entity pins)",
+        fill=(220, 200, 160),
+        font=font,
+    )
 
     for i, room in enumerate(rooms):
         r, c = divmod(i, COLS)
-        x, y = c * CELL_W, 36 + r * CELL_H
+        x, y = c * CELL_W, 40 + r * CELL_H
         bg_path = PUBLIC / "bg" / Path(room["bg"]).name
         if bg_path.exists():
-            bg = Image.open(bg_path).convert("RGBA").resize((CELL_W - 8, CELL_H - 28), Image.Resampling.LANCZOS)
+            bg = Image.open(bg_path).convert("RGBA").resize((CELL_W - 8, CELL_H - 48), Image.Resampling.LANCZOS)
         else:
-            bg = Image.new("RGBA", (CELL_W - 8, CELL_H - 28), (40, 40, 40, 255))
+            bg = Image.new("RGBA", (CELL_W - 8, CELL_H - 48), (40, 40, 40, 255))
         sheet.alpha_composite(bg, (x + 4, y + 4))
-        cell = (x + 4, y + 4, CELL_W - 8, CELL_H - 28)
+        cell = (x + 4, y + 4, CELL_W - 8, CELL_H - 48)
         for pin in sorted(room["pins"], key=lambda p: p.get("zIndex", 1)):
             place_figure(sheet, pin, cell)
         draw.rectangle([x + 2, y + 2, x + CELL_W - 2, y + CELL_H - 2], outline=(90, 80, 60))
-        draw.text((x + 8, y + CELL_H - 22), room["title"][:40], fill=(230, 220, 200), font=small)
+        crops = ",".join(f"{p['npc'].replace('npc_','').replace('pr_ent_','')[:6]}:{p['crop']}" for p in room["pins"][:5])
+        draw.text((x + 8, y + CELL_H - 40), room["id"], fill=(255, 220, 140), font=small)
+        draw.text((x + 8, y + CELL_H - 26), room["title"][:42], fill=(230, 220, 200), font=small)
+        draw.text((x + 8, y + CELL_H - 12), crops[:60], fill=(180, 170, 150), font=small)
 
     OUT.mkdir(parents=True, exist_ok=True)
-    sheet.convert("RGB").save(out_path, quality=88)
-    print("wrote", out_path, "rooms", n)
+    sheet.convert("RGB").save(out_path, quality=90)
+    print("wrote", out_path, "rooms", n, "size", out_path.stat().st_size)
 
 
 def main() -> None:
     before = rooms_from_text(load_map_sources("origin/main"))
     after = rooms_from_text(load_map_sources(None))
-    render_sheet(before, OUT / "scenes_before.jpg", "before")
-    render_sheet(after, OUT / "scenes_after.jpg", "after")
+    render_sheet(before, OUT / "scenes_before.jpg", "before (main)")
+    render_sheet(after, OUT / "scenes_after.jpg", "after (polish)")
+    # Also write a host+phone strip of all after rooms as two sheets if needed
+    print("before rooms", len(before), "after rooms", len(after))
 
 
 if __name__ == "__main__":

@@ -14,8 +14,8 @@ export const east: Part = {
         mapX: 12,
         mapY: 18,
         sceneObjects: [
-      pinNpc("pin_east_flophouse_npc_crane_0", "npc_crane", "Доктор Элеонора Крейн", 36, 70, {"crop": "half", "scale": 0.92, "anchor": "bottom", "zIndex": 2, "flipX": false}, { minRound: 1, maxRound: 6, url: "/clear-air/npc/npc_crane.png" }),
-      pinNpc("pin_east_flophouse_npc_shaw_1", "npc_shaw", "Питер Шоу", 66, 72, {"crop": "half", "scale": 0.9, "anchor": "bottom", "zIndex": 3, "flipX": true}, { minRound: 1, maxRound: 6, url: "/clear-air/npc/npc_shaw.png" }),
+      pinNpc("pin_east_flophouse_npc_crane_0", "npc_crane", "Доктор Элеонора Крейн", 34, 72, {"crop": "half", "scale": 0.9, "anchor": "bottom", "zIndex": 2, "flipX": false}, { minRound: 1, maxRound: 6, url: "/clear-air/npc/npc_crane.png" }),
+      pinNpc("pin_east_flophouse_npc_shaw_1", "npc_shaw", "Питер Шоу", 66, 74, {"crop": "half", "scale": 0.88, "anchor": "bottom", "zIndex": 3, "flipX": true}, { minRound: 1, maxRound: 6, url: "/clear-air/npc/npc_shaw.png" }),
       pinInspect("pin_clue_main_copper_shavings", "ins_clue_main_copper_shavings", "Медная стружка из кулака Питера Шоу", 18, 72),
       pinInspect("pin_clue_main_lullaby_anchor", "ins_clue_main_lullaby_anchor", "Нотация четырёхнотной колыбельной", 48, 72),
       pinInspect("pin_clue_main_medical_notes", "ins_clue_main_medical_notes", "Выписка доктора Крейн (бланк лечебницы Св. Иуды)", 78, 72),
@@ -41,8 +41,8 @@ export const east: Part = {
         mapX: 34,
         mapY: 18,
         sceneObjects: [
-      pinNpc("pin_east_shaw_home_npc_alice_0", "npc_alice", "Элис Шоу", 64, 70, {"crop": "half", "scale": 0.9, "anchor": "bottom", "zIndex": 3, "flipX": true}, { url: "/clear-air/npc/npc_alice.png" }),
-      pinNpc("pin_east_shaw_home_npc_shaw_1", "npc_shaw", "Питер Шоу", 30, 70, {"crop": "half", "scale": 0.9, "anchor": "bottom", "zIndex": 2, "flipX": false}, { minRound: 7, url: "/clear-air/npc/npc_shaw.png" }),
+      pinNpc("pin_east_shaw_home_npc_alice_0", "npc_alice", "Элис Шоу", 66, 70, {"crop": "half", "scale": 0.88, "anchor": "bottom", "zIndex": 3, "flipX": true}, { url: "/clear-air/npc/npc_alice.png" }),
+      pinNpc("pin_east_shaw_home_npc_shaw_1", "npc_shaw", "Питер Шоу", 28, 72, {"crop": "half", "scale": 0.98, "anchor": "bottom", "zIndex": 2, "flipX": false}, { minRound: 7, url: "/clear-air/npc/npc_shaw.png" }),
       pinInspect("pin_clue_main_shaw_jacket", "ins_clue_main_shaw_jacket", "Обрывок схемы в подкладке куртки Питера Шоу", 18, 72),
       pinInspect("pin_clue_side4_child_drawings", "ins_clue_side4_child_drawings", "Угольные рисунки детей-подсобников", 48, 72),
         ],
@@ -185,6 +185,18 @@ export const east: Part = {
         title: "Пыль в швах лайковых перчаток Крейн",
         inspectLabel: "Осмотреть: Пыль в швах лайковых перчаток Крейн",
         inspectResult: CLUES.clue_main_crane_gloves.body,
+        inspectResultVariants: [
+          {
+            requiresPathwayId: "visionary",
+            result:
+              "Обычному глазу — базальтовая пыль. Вам же виден холодный отсвет чужой силы: такая пыль садится после долгих «сеансов» у тех, кто правит чужой памятью. Камень этот в городе берут из заваленных подвалов под Червудом.",
+          },
+          {
+            requiresPathwayId: "hermit",
+            result:
+              "Пыль не заводская. В швах — базальт из старых подземных кладок; кто-то долго стоял у чужого камня, а не у котла.",
+          },
+        ],
         grantClue: CLUES.clue_main_crane_gloves,
         once: true,
       },
