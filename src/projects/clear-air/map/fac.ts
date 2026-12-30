@@ -14,7 +14,7 @@ export const fac: Part = {
         mapX: 12,
         mapY: 18,
         sceneObjects: [
-      pinNpc("pin_fac_gates_npc_holt_0", "npc_holt", "Инспектор Ребекка Холт", 26, 58, {"crop": "full", "scale": 0.78, "anchor": "bottom", "zIndex": 2, "flipX": false}, { minRound: 2, maxRound: 5, url: "/clear-air/npc/npc_holt.png" }),
+      pinNpc("pin_fac_gates_npc_holt_0", "npc_holt", "Инспектор Ребекка Холт", 28, 70, {"crop": "half", "scale": 0.9, "anchor": "bottom", "zIndex": 2, "flipX": false}, { minRound: 2, maxRound: 5, url: "/clear-air/npc/npc_holt_half.png" }),
         ],
       },
       40,
@@ -81,7 +81,7 @@ export const fac: Part = {
         mapX: 12,
         mapY: 46,
         sceneObjects: [
-      pinNpc("pin_fac_accounting_npc_krome_0", "npc_krome", "Сайлас Кром", 65, 58, {"crop": "bust", "scale": 1.15, "anchor": "bottom", "zIndex": 3, "flipX": true}, { minRound: 1, maxRound: 10, url: "/clear-air/npc/npc_krome.png" }),
+      pinNpc("pin_fac_accounting_npc_krome_0", "npc_krome", "Сайлас Кром", 62, 58, {"crop": "half", "scale": 0.98, "anchor": "bottom", "zIndex": 3, "flipX": true}, { minRound: 1, maxRound: 10, url: "/clear-air/npc/npc_krome.png" }),
       pinInspect("pin_clue_main_forged_timesheets", "ins_clue_main_forged_timesheets", "Двойные табели ночных смен («Статья Б-4»)", 18, 72),
       pinInspect("pin_clue_main_krome_confession", "ins_clue_main_krome_confession", "Подписанное признание управляющего Сайласа Крома", 48, 72),
       pinInspect("pin_item_pump_key", "item_item_pump_key", "Ключ в ящике", 40, 60),

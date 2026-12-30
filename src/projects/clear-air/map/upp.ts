@@ -14,8 +14,8 @@ export const upp: Part = {
         mapX: 12,
         mapY: 18,
         sceneObjects: [
-      pinNpc("pin_upp_merrow_mansion_npc_merrow_0", "npc_merrow", "Сэр Осберт Мерроу", 60, 56, {"crop": "half", "scale": 1.0, "anchor": "bottom", "zIndex": 2, "flipX": true}, { minRound: 1, maxRound: 13, url: "/clear-air/npc/npc_merrow.png" }),
-      pinNpc("pin_upp_merrow_mansion_npc_maid_1", "npc_maid", "Бетти Коллинз", 20, 58, {"crop": "full", "scale": 0.72, "anchor": "bottom", "zIndex": 1, "flipX": false}, { url: "/clear-air/npc/npc_maid.png" }),
+      pinNpc("pin_upp_merrow_mansion_npc_merrow_0", "npc_merrow", "Сэр Осберт Мерроу", 58, 68, {"crop": "half", "scale": 0.95, "anchor": "bottom", "zIndex": 2, "flipX": true}, { minRound: 1, maxRound: 13, url: "/clear-air/npc/npc_merrow.png" }),
+      pinNpc("pin_upp_merrow_mansion_npc_maid_1", "npc_maid", "Бетти Коллинз", 20, 72, {"crop": "full", "scale": 0.78, "anchor": "bottom", "zIndex": 2, "flipX": false}, { url: "/clear-air/npc/npc_maid.png" }),
       pinInspect("pin_clue_main_merrow_admission", "ins_clue_main_merrow_admission", "Признание сэра Осберта о трёх «успокоительных прогонах»", 18, 72),
       pinInspect("pin_clue_main_overheard_quarrel", "ins_clue_main_overheard_quarrel", "Свидетельство горничной Бетти о ночной ссоре", 48, 72),
       pinInspect("pin_item_study_key", "item_item_study_key", "Ваза", 46, 50),
@@ -52,7 +52,7 @@ export const upp: Part = {
         mapY: 18,
         sceneObjects: [
       pinNpc("pin_upp_clinic_lobby_npc_crane_0", "npc_crane", "Доктор Элеонора Крейн", 50, 56, {"crop": "half", "scale": 1.02, "anchor": "bottom", "zIndex": 2, "flipX": false}, { minRound: 7, maxRound: 15, url: "/clear-air/npc/npc_crane.png" }),
-      pinNpc("pin_upp_clinic_lobby_npc_orderly_1", "npc_orderly", "Ганс Мюллер", 80, 55, {"crop": "full", "scale": 0.76, "anchor": "bottom", "zIndex": 1, "flipX": true}, { minRound: 1, maxRound: 15, url: "/clear-air/npc/npc_orderly_full.png" }),
+      pinNpc("pin_upp_clinic_lobby_npc_orderly_1", "npc_orderly", "Ганс Мюллер", 78, 58, {"crop": "full", "scale": 0.8, "anchor": "bottom", "zIndex": 1, "flipX": true}, { minRound: 1, maxRound: 15, url: "/clear-air/npc/npc_orderly_full.png" }),
         ],
       },
       100,
@@ -68,10 +68,10 @@ export const upp: Part = {
         mapX: 78,
         mapY: 18,
         sceneObjects: [
-      pinNpc("pin_upp_clinic_ward_npc_weiss_0", "npc_weiss", "Теодор Вайс", 28, 60, {"crop": "bust", "scale": 1.12, "anchor": "bottom", "zIndex": 3, "flipX": false}, { url: "/clear-air/npc/npc_weiss.png", variants: [{ requiresFlag: "ev_weiss_awakening", url: "/clear-air/npc/npc_weiss_restored.png" }] }),
+      pinNpc("pin_upp_clinic_ward_npc_weiss_0", "npc_weiss", "Теодор Вайс", 28, 58, {"crop": "half", "scale": 0.98, "anchor": "bottom", "zIndex": 3, "flipX": false}, { url: "/clear-air/npc/npc_weiss.png", variants: [{ requiresFlag: "ev_weiss_awakening", url: "/clear-air/npc/npc_weiss_restored.png" }] }),
       pinNpc("pin_upp_clinic_ward_npc_toby_1", "npc_toby", "Тоби", 74, 62, {"crop": "half", "scale": 0.85, "anchor": "bottom", "zIndex": 2, "flipX": true}, { url: "/clear-air/npc/npc_toby.png" }),
-      pinNpc("pin_upp_clinic_ward_npc_orderly_2", "npc_orderly", "Ганс Мюллер", 50, 54, {"crop": "half", "scale": 1.1, "anchor": "bottom", "zIndex": 4, "flipX": false}, { url: "/clear-air/npc/npc_orderly.png" }),
-      pinNpc("pin_upp_clinic_ward_npc_dalton_3", "npc_dalton", "Мэри Далтон", 84, 64, {"crop": "bust", "scale": 0.88, "anchor": "bottom", "zIndex": 2, "flipX": true}, { requiresFlag: "mary_missing", hideIfFlag: "side3_mary_saved", url: "/clear-air/npc/npc_dalton.png" }),
+      pinNpc("pin_upp_clinic_ward_npc_orderly_2", "npc_orderly", "Ганс Мюллер", 50, 58, {"crop": "half", "scale": 0.95, "anchor": "bottom", "zIndex": 4, "flipX": false}, { url: "/clear-air/npc/npc_orderly.png" }),
+      pinNpc("pin_upp_clinic_ward_npc_dalton_3", "npc_dalton", "Мэри Далтон", 82, 58, {"crop": "half", "scale": 0.9, "anchor": "bottom", "zIndex": 2, "flipX": true}, { requiresFlag: "mary_missing", hideIfFlag: "side3_mary_saved", url: "/clear-air/npc/npc_dalton.png" }),
       pinInspect("pin_clue_main_weiss_confession", "ins_clue_main_weiss_confession", "«Чистосердечная» тетрадь Теодора Вайса", 18, 72),
       pinInspect("pin_clue_main_hypnosis_trace", "ins_clue_main_hypnosis_trace", "След ментальной правки и код «НЕ ВЕРЬ»", 48, 72),
       pinInspect("pin_clue_main_crane_protocols", "ins_clue_main_crane_protocols", "Выдержка из протоколов «Опыта № 12» (дневник Крейн)", 78, 72),
@@ -99,8 +99,8 @@ export const upp: Part = {
         mapX: 12,
         mapY: 46,
         sceneObjects: [
-      pinNpc("pin_upp_hivemind_shop_npc_holt_0", "npc_holt", "Инспектор Ребекка Холт", 38, 58, {"crop": "bust", "scale": 1.12, "anchor": "bottom", "zIndex": 3, "flipX": false}, { minRound: 8, maxRound: 18, url: "/clear-air/npc/npc_holt_half.png" }),
-      pinNpc("pin_upp_hivemind_shop_npc_weiss_1", "npc_weiss", "Теодор Вайс", 78, 56, {"crop": "half", "scale": 0.72, "anchor": "bottom", "zIndex": 1, "flipX": true}, { requiresFlag: "arrested_hivemind", url: "/clear-air/npc/npc_weiss.png", variants: [{ requiresFlag: "ev_weiss_awakening", url: "/clear-air/npc/npc_weiss_restored.png" }] }),
+      pinNpc("pin_upp_hivemind_shop_npc_holt_0", "npc_holt", "Инспектор Ребекка Холт", 36, 58, {"crop": "half", "scale": 1.0, "anchor": "bottom", "zIndex": 3, "flipX": false}, { minRound: 8, maxRound: 18, url: "/clear-air/npc/npc_holt_half.png" }),
+      pinNpc("pin_upp_hivemind_shop_npc_weiss_1", "npc_weiss", "Теодор Вайс", 72, 58, {"crop": "half", "scale": 0.92, "anchor": "bottom", "zIndex": 2, "flipX": true}, { requiresFlag: "arrested_hivemind", url: "/clear-air/npc/npc_weiss.png", variants: [{ requiresFlag: "ev_weiss_awakening", url: "/clear-air/npc/npc_weiss_restored.png" }] }),
       pinInspect("pin_item_lead_casket", "item_item_lead_casket", "Саркофаг на верстаке", 50, 62),
         ],
       },
@@ -117,7 +117,7 @@ export const upp: Part = {
         mapX: 34,
         mapY: 46,
         sceneObjects: [
-      pinNpc("pin_upp_moneylender_npc_pike_0", "npc_pike", "Эзра Пайк", 50, 56, {"crop": "closeup", "scale": 1.28, "anchor": "center", "zIndex": 3, "flipX": false}, { url: "/clear-air/npc/npc_pike.png" }),
+      pinNpc("pin_upp_moneylender_npc_pike_0", "npc_pike", "Эзра Пайк", 48, 68, {"crop": "half", "scale": 0.92, "anchor": "bottom", "zIndex": 3, "flipX": false}, { url: "/clear-air/npc/npc_pike.png" }),
       pinInspect("pin_clue_side2_arthur_note", "ins_clue_side2_arthur_note", "Запись о переуступке долга Артура Белла", 18, 72),
       pinInspect("pin_clue_side2_pike_books", "ins_clue_side2_pike_books", "Книга теневых переводов Пайка в «Фонд Св. Иуды»", 48, 72),
       pinInspect("pin_item_ferry_deed", "item_item_ferry_deed", "Закладная", 58, 60),

@@ -14,6 +14,12 @@ import type { ScenarioDocument, ScenarioNode, ScenarioTalkOption } from "@/lib/s
 import type { GrantClueSpec, GrantItemSpec } from "@/lib/scenario/effects";
 import { listBundledScenarios } from "@/projects/bundled";
 import { engineCapabilitiesFixture } from "@/projects/_fixtures/engine-capabilities";
+import {
+  findSupernaturalTerm,
+  isWhitelistedNpc,
+  SUPERNATURAL_CLUE_WHITELIST,
+  SUPERNATURAL_NPC_WHITELIST,
+} from "@/projects/clear-air/supernatural-lexicon";
 
 type Issue = { level: "error" | "warn"; msg: string };
 
@@ -64,6 +70,7 @@ function lintGrantClue(clue: GrantClueSpec | undefined, where: string, issues: I
   lintPlayerText(clue.title, `${where}.grantClue.title`, issues);
   lintPlayerText(clue.body, `${where}.grantClue.body`, issues);
   lintPlayerText(clue.source, `${where}.grantClue.source`, issues);
+  lintSupernaturalClueBody(clue.id, clue.body, `${where}.grantClue.body`, issues);
 }
 
 function lintGrantItem(item: GrantItemSpec | undefined, where: string, issues: Issue[]) {
@@ -85,12 +92,38 @@ function lintGrantItem(item: GrantItemSpec | undefined, where: string, issues: I
   }
 }
 
-function lintTalkOptions(opts: ScenarioTalkOption[] | undefined, where: string, issues: Issue[]) {
+function lintTalkOptions(
+  opts: ScenarioTalkOption[] | undefined,
+  where: string,
+  issues: Issue[],
+  npcKey?: string,
+) {
   for (const opt of opts ?? []) {
     lintPlayerText(opt.label, `${where}.${opt.id}.label`, issues);
     lintPlayerText(opt.reply, `${where}.${opt.id}.reply`, issues);
+    // Ordinary NPC replies must not use Beyonder jargon (player labels may — PCs are Beyonders).
+    if (npcKey && !isWhitelistedNpc(npcKey)) {
+      const hit = findSupernaturalTerm(opt.reply ?? "");
+      if (hit) {
+        issues.push({
+          level: "error",
+          msg: `${where}.${opt.id}.reply: ordinary NPC uses supernatural term «${hit.label}» («${hit.match}»). Whitelist: ${[...SUPERNATURAL_NPC_WHITELIST].join(", ")}`,
+        });
+      }
+    }
     lintGrantClue(opt.grantClue, `${where}.${opt.id}`, issues);
     lintGrantItem(opt.grantItem, `${where}.${opt.id}`, issues);
+  }
+}
+
+function lintSupernaturalClueBody(clueId: string, body: string | undefined, where: string, issues: Issue[]) {
+  if (!body || SUPERNATURAL_CLUE_WHITELIST.has(clueId)) return;
+  const hit = findSupernaturalTerm(body);
+  if (hit) {
+    issues.push({
+      level: "error",
+      msg: `${where}: mundane clue body uses supernatural term «${hit.label}» («${hit.match}»). Rewrite in plain terms or add id to SUPERNATURAL_CLUE_WHITELIST.`,
+    });
   }
 }
 
@@ -164,12 +197,31 @@ function lintNodePlayerText(n: ScenarioNode, issues: Issue[]) {
     }
   }
   if (n.kind === "npc") {
+    const npcKey = d.npcKey || n.id;
     lintPlayerText(d.title, `${n.id}.title`, issues);
     lintPlayerText(d.npcIntro, `${n.id}.npcIntro`, issues);
-    lintTalkOptions(d.talkOptions, `${n.id}.talkOptions`, issues);
+    if (!isWhitelistedNpc(npcKey)) {
+      const hit = findSupernaturalTerm(d.npcIntro ?? "");
+      if (hit) {
+        issues.push({
+          level: "error",
+          msg: `${n.id}.npcIntro: ordinary NPC uses supernatural term «${hit.label}» («${hit.match}»)`,
+        });
+      }
+    }
+    lintTalkOptions(d.talkOptions, `${n.id}.talkOptions`, issues, npcKey);
     for (const [att, view] of Object.entries(d.attitudes ?? {})) {
       lintPlayerText(view.intro, `${n.id}.attitudes.${att}.intro`, issues);
-      lintTalkOptions(view.talkOptions, `${n.id}.attitudes.${att}.talkOptions`, issues);
+      if (!isWhitelistedNpc(npcKey)) {
+        const hit = findSupernaturalTerm(view.intro ?? "");
+        if (hit) {
+          issues.push({
+            level: "error",
+            msg: `${n.id}.attitudes.${att}.intro: ordinary NPC uses supernatural term «${hit.label}» («${hit.match}»)`,
+          });
+        }
+      }
+      lintTalkOptions(view.talkOptions, `${n.id}.attitudes.${att}.talkOptions`, issues, npcKey);
     }
   }
   if (n.kind === "inspect" || n.kind === "item") {

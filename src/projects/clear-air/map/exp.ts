@@ -83,9 +83,9 @@ export const exp: Part = {
         mapX: 12,
         mapY: 46,
         sceneObjects: [
-      pinNpc("pin_exp_banquet_npc_merrow_0", "npc_merrow", "Сэр Осберт Мерроу", 50, 56, {"crop": "half", "scale": 0.98, "anchor": "bottom", "zIndex": 2, "flipX": false}, { minRound: 14, maxRound: 19, url: "/clear-air/npc/npc_merrow.png" }),
-      pinNpc("pin_exp_banquet_npc_crane_1", "npc_crane", "Доктор Элеонора Крейн", 24, 58, {"crop": "half", "scale": 0.9, "anchor": "bottom", "zIndex": 2, "flipX": false}, { minRound: 14, maxRound: 15, url: "/clear-air/npc/npc_crane_banquet.png" }),
-      pinNpc("pin_exp_banquet_npc_orderly_2", "npc_orderly", "Ганс Мюллер", 78, 56, {"crop": "full", "scale": 0.74, "anchor": "bottom", "zIndex": 1, "flipX": true}, { minRound: 16, maxRound: 16, url: "/clear-air/npc/npc_orderly_waiter.png" }),
+      pinNpc("pin_exp_banquet_npc_merrow_0", "npc_merrow", "Сэр Осберт Мерроу", 50, 68, {"crop": "half", "scale": 0.95, "anchor": "bottom", "zIndex": 2, "flipX": false}, { minRound: 14, maxRound: 19, url: "/clear-air/npc/npc_merrow.png" }),
+      pinNpc("pin_exp_banquet_npc_crane_1", "npc_crane", "Доктор Элеонора Крейн", 24, 68, {"crop": "half", "scale": 0.88, "anchor": "bottom", "zIndex": 2, "flipX": false}, { minRound: 14, maxRound: 15, url: "/clear-air/npc/npc_crane_banquet.png" }),
+      pinNpc("pin_exp_banquet_npc_orderly_2", "npc_orderly", "Ганс Мюллер", 78, 70, {"crop": "full", "scale": 0.78, "anchor": "bottom", "zIndex": 1, "flipX": true}, { minRound: 16, maxRound: 16, url: "/clear-air/npc/npc_orderly_waiter.png" }),
         ],
       },
       160,
@@ -101,7 +101,7 @@ export const exp: Part = {
         mapX: 34,
         mapY: 46,
         sceneObjects: [
-      pinNpc("pin_exp_storage_npc_dalton_0", "npc_dalton", "Мэри Далтон", 64, 64, {"crop": "bust", "scale": 1.05, "anchor": "bottom", "zIndex": 3, "flipX": true}, { url: "/clear-air/npc/npc_dalton.png" }),
+      pinNpc("pin_exp_storage_npc_dalton_0", "npc_dalton", "Мэри Далтон", 64, 60, {"crop": "half", "scale": 0.95, "anchor": "bottom", "zIndex": 3, "flipX": true}, { url: "/clear-air/npc/npc_dalton.png" }),
       pinInspect("pin_clue_side1_expo_crates", "ins_clue_side1_expo_crates", "Бирки на ящиках «Хрупкое — Св. Иуда»", 18, 72),
       pinInspect("pin_item_tuning_fork", "item_item_tuning_fork", "Ящик Св. Иуды", 42, 58),
         ],

@@ -101,6 +101,7 @@ export function TablePage() {
         worldEvents: pack.worldEvents,
         initialCounters: pack.initialCounters,
         deductions: pack.deductions,
+        prologue: pack.manifest?.prologue,
       },
     );
     const saved = loadTable(code);

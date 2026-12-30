@@ -299,6 +299,11 @@ export type ScenarioManifest = {
   title: string;
   subtitle?: string;
   blurb: string;
+  /**
+   * Shared atmospheric prologue shown on the host screen at game start
+   * (no mechanics, no spoilers). Clear-air: 150–250 words.
+   */
+  prologue?: string;
   coverImage?: string;
   playersMin: number;
   playersMax: number;
