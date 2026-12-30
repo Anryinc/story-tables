@@ -359,7 +359,7 @@ export const ITEMS = {
     useOn: [
       {
         id: "seal_choir",
-        label: "Запечатать Стеклянный хор",
+        label: "Запечатать поющее стекло",
         targetKind: "location",
         targetId: "und_resonator_chamber",
         outcomeTitle: "Саркофаг закрыт",
@@ -372,7 +372,7 @@ export const ITEMS = {
   },
   item_evernight_charm: {
     id: "item_evernight_charm",
-    title: "Пластина Тишины (Вечная Ночь)",
+    title: "Церковная пластина Тишины",
     body: "Холодная серебряная пластина с вырезанным полумесяцем и символом покоя на древнем Гермесе.",
     inspectText: "Холодная серебряная пластина с вырезанным полумесяцем и символом покоя на древнем Гермесе.",
     imageUrl: img("item_evernight_charm"),
@@ -445,8 +445,8 @@ export const ITEMS = {
   item_crane_journal: {
     id: "item_crane_journal",
     title: "Дневник исследований Крейн",
-    body: "Кожаная тетрадь с эмблемой Психологических алхимиков; строчки будто слегка шевелятся.",
-    inspectText: "Кожаная тетрадь с эмблемой Психологических алхимиков; строчки будто слегка шевелятся. Чем дольше носите, тем громче шёпот.",
+    body: "Кожаная тетрадь с эмблемой тайного кружка гипнотизёров; строчки будто слегка шевелятся.",
+    inspectText: "Кожаная тетрадь с эмблемой тайного кружка гипнотизёров; строчки будто слегка шевелятся. Чем дольше носите, тем громче шёпот.",
     imageUrl: img("item_crane_journal"),
     trackHeldRounds: true,
     onHeldRounds: {
@@ -484,7 +484,7 @@ export const ITEMS = {
         label: "Показать дневник Холт",
         targetKind: "npc",
         targetId: "npc_holt",
-        outcomeTitle: "Машинный разум видит угрозу",
+        outcomeTitle: "Инспекция видит угрозу",
         outcomeBody: "Холт мгновенно оценивает опасность и готовит свинцовый саркофаг.",
         setFlags: ["journal_shown_holt"],
         grantItem: {
@@ -499,7 +499,7 @@ export const ITEMS = {
   },
   item_glass_shard: {
     id: "item_glass_shard",
-    title: "Осколок «Стеклянного хора»",
+    title: "Осколок поющего стекла",
     body: "Тёплый хрустальный осколок с серебряной нитью внутри; шепчет, если сжать в кулаке.",
     inspectText: "Тёплый хрустальный осколок с серебряной нитью внутри; шепчет, если сжать в кулаке. Пока он у вас, Сборщик идёт на носителя.",
     imageUrl: img("item_glass_shard"),

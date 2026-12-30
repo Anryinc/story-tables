@@ -1161,8 +1161,8 @@ export function PlayConsole({
             <p style={{ margin: 0, color: me?.givenName?.trim() ? "inherit" : "var(--faint)" }}>
               {me?.givenName?.trim() || "—"}
             </p>
-            <p className="brass" style={{ fontSize: 10, margin: 0 }}>ПРЕДЫСТОРИЯ</p>
-            <p className="muted" style={{ margin: 0 }}>
+            <p className="brass" style={{ fontSize: 10, margin: 0 }}>ВАША ИСТОРИЯ</p>
+            <p className="muted" style={{ margin: 0, whiteSpace: "pre-wrap", lineHeight: 1.55 }}>
               {(me?.briefing ?? me?.blurb)?.trim() || "—"}
             </p>
             {me?.personalGoal ? (

@@ -203,6 +203,7 @@ export class TurnEngine {
   private endings: EndingRule[] = [];
   private worldEvents: WorldEventRule[] = [];
   private deductions: DeductionRule[] = [];
+  private prologue = "";
   private counters: Record<string, number> = {};
   private initialCounters: Record<string, number> = {};
   private npcRuntime = new Map<string, RuntimeNpcState>();
@@ -246,6 +247,8 @@ export class TurnEngine {
       worldEvents?: WorldEventRule[];
       initialCounters?: Record<string, number>;
       deductions?: DeductionRule[];
+      /** Host-only shared prologue at start. */
+      prologue?: string;
     },
   ) {
     this.code = code.toUpperCase();
@@ -262,6 +265,7 @@ export class TurnEngine {
     this.endings = extras?.endings ?? [];
     this.worldEvents = extras?.worldEvents ?? [];
     this.deductions = extras?.deductions ?? [];
+    this.prologue = extras?.prologue?.trim() || "";
     this.initialCounters = { ...(extras?.initialCounters ?? {}) };
     this.counters = { ...this.initialCounters };
     this.npcRuntime = seedNpcRuntime(graph);
@@ -435,16 +439,25 @@ export class TurnEngine {
       if (back) {
         this.addMemory(s.clientId, {
           id: `backstory:${ch?.id ?? s.clientId}`,
-          title: "Задание",
+          title: "Ваша история",
           body: back,
           source: "Своё",
         });
-        this.pushPopup(s.clientId, "Задание", back, 1, ch?.portraitUrl);
+        this.pushPopup(s.clientId, "Ваша история", back, 1, ch?.portraitUrl);
       }
     }
     this.phase = "planning";
     this.intents.clear();
     this.lastPublicEvent = "Дело открыто.";
+    if (this.prologue) {
+      this.pushPopup(this.hostClientId, "Пролог", this.prologue, 1);
+      this.addMemory(this.hostClientId, {
+        id: "prologue:shared",
+        title: "Пролог",
+        body: this.prologue,
+        source: "Город",
+      });
+    }
     this.fireTimelineForRound(1);
     for (const s of players) {
       const loc = this.locationOf.get(s.clientId);
@@ -3094,6 +3107,7 @@ export class TurnEngine {
       code: this.code,
       projectId: this.projectId,
       projectTitle: this.projectTitle,
+      prologue: this.prologue || null,
       isHost: clientId === this.hostClientId,
       status,
       phase,

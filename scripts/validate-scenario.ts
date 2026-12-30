@@ -14,6 +14,12 @@ import type { ScenarioDocument, ScenarioNode, ScenarioTalkOption } from "@/lib/s
 import type { GrantClueSpec, GrantItemSpec } from "@/lib/scenario/effects";
 import { listBundledScenarios } from "@/projects/bundled";
 import { engineCapabilitiesFixture } from "@/projects/_fixtures/engine-capabilities";
+import {
+  isWhitelistedNpc,
+  supernaturalAllowed,
+  SUPERNATURAL_NPC_WHITELIST,
+  type GateLike,
+} from "@/projects/clear-air/supernatural-lexicon";
 
 type Issue = { level: "error" | "warn"; msg: string };
 
@@ -59,38 +65,110 @@ function lintPlayerText(text: string | undefined, where: string, issues: Issue[]
   }
 }
 
-function lintGrantClue(clue: GrantClueSpec | undefined, where: string, issues: Issue[]) {
+function lintSupernatural(
+  text: string | undefined,
+  where: string,
+  issues: Issue[],
+  opts: {
+    gate?: GateLike;
+    clueId?: string;
+    itemId?: string;
+    npcKey?: string;
+    privatePc?: boolean;
+  } = {},
+) {
+  if (!text) return;
+  const check = supernaturalAllowed(text, opts);
+  if (!check.ok) {
+    issues.push({
+      level: "error",
+      msg: `${where}: supernatural term «${check.hit.label}» («${check.hit.match}») without Beyonder/learned gate. Whitelist NPCs: ${[...SUPERNATURAL_NPC_WHITELIST].join(", ")}`,
+    });
+  }
+}
+
+function asGate(o: GateLike | undefined): GateLike | undefined {
+  if (!o) return undefined;
+  if (
+    o.requiresCharacterId ||
+    o.requiresPathwayId ||
+    o.requiresFlag ||
+    (o.requiresAnyFlags && o.requiresAnyFlags.length) ||
+    (o.requiresAllFlags && o.requiresAllFlags.length)
+  ) {
+    return o;
+  }
+  return undefined;
+}
+
+function lintGrantClue(clue: GrantClueSpec | undefined, where: string, issues: Issue[], gate?: GateLike) {
   if (!clue) return;
   lintPlayerText(clue.title, `${where}.grantClue.title`, issues);
   lintPlayerText(clue.body, `${where}.grantClue.body`, issues);
   lintPlayerText(clue.source, `${where}.grantClue.source`, issues);
+  const g = asGate(gate);
+  lintSupernatural(clue.title, `${where}.grantClue.title`, issues, { clueId: clue.id, gate: g });
+  lintSupernatural(clue.body, `${where}.grantClue.body`, issues, { clueId: clue.id, gate: g });
+  lintSupernatural(clue.source, `${where}.grantClue.source`, issues, { clueId: clue.id, gate: g });
 }
 
-function lintGrantItem(item: GrantItemSpec | undefined, where: string, issues: Issue[]) {
+function lintGrantItem(item: GrantItemSpec | undefined, where: string, issues: Issue[], gate?: GateLike) {
   if (!item) return;
+  const g = asGate(gate);
   lintPlayerText(item.title, `${where}.grantItem.title`, issues);
   lintPlayerText(item.body, `${where}.grantItem.body`, issues);
   lintPlayerText(item.inspectText, `${where}.grantItem.inspectText`, issues);
+  lintSupernatural(item.title, `${where}.grantItem.title`, issues, { itemId: item.id, gate: g });
+  lintSupernatural(item.body, `${where}.grantItem.body`, issues, { itemId: item.id, gate: g });
+  lintSupernatural(item.inspectText, `${where}.grantItem.inspectText`, issues, { itemId: item.id, gate: g });
   for (const use of item.useOn ?? []) {
+    const ug = asGate(use as GateLike) ?? g;
     lintPlayerText(use.label, `${where}.grantItem.useOn.${use.id}.label`, issues);
     lintPlayerText(use.outcomeTitle, `${where}.grantItem.useOn.${use.id}.outcomeTitle`, issues);
     lintPlayerText(use.outcomeBody, `${where}.grantItem.useOn.${use.id}.outcomeBody`, issues);
-    lintGrantClue(use.grantClue, `${where}.grantItem.useOn.${use.id}`, issues);
-    lintGrantItem(use.grantItem, `${where}.grantItem.useOn.${use.id}`, issues);
+    lintSupernatural(use.label, `${where}.grantItem.useOn.${use.id}.label`, issues, { itemId: item.id, gate: ug });
+    lintSupernatural(use.outcomeTitle, `${where}.grantItem.useOn.${use.id}.outcomeTitle`, issues, {
+      itemId: item.id,
+      gate: ug,
+    });
+    lintSupernatural(use.outcomeBody, `${where}.grantItem.useOn.${use.id}.outcomeBody`, issues, {
+      itemId: item.id,
+      gate: ug,
+    });
+    lintGrantClue(use.grantClue, `${where}.grantItem.useOn.${use.id}`, issues, ug);
+    lintGrantItem(use.grantItem, `${where}.grantItem.useOn.${use.id}`, issues, ug);
   }
   if (item.onHeldRounds) {
     lintPlayerText(item.onHeldRounds.title, `${where}.grantItem.onHeldRounds.title`, issues);
     lintPlayerText(item.onHeldRounds.body, `${where}.grantItem.onHeldRounds.body`, issues);
-    lintGrantClue(item.onHeldRounds.grantClue, `${where}.grantItem.onHeldRounds`, issues);
+    lintSupernatural(item.onHeldRounds.title, `${where}.grantItem.onHeldRounds.title`, issues, {
+      itemId: item.id,
+      gate: g,
+    });
+    lintSupernatural(item.onHeldRounds.body, `${where}.grantItem.onHeldRounds.body`, issues, {
+      itemId: item.id,
+      gate: g,
+    });
+    lintGrantClue(item.onHeldRounds.grantClue, `${where}.grantItem.onHeldRounds`, issues, g);
   }
 }
 
-function lintTalkOptions(opts: ScenarioTalkOption[] | undefined, where: string, issues: Issue[]) {
+function lintTalkOptions(
+  opts: ScenarioTalkOption[] | undefined,
+  where: string,
+  issues: Issue[],
+  npcKey?: string,
+) {
   for (const opt of opts ?? []) {
+    const gate = asGate(opt);
     lintPlayerText(opt.label, `${where}.${opt.id}.label`, issues);
     lintPlayerText(opt.reply, `${where}.${opt.id}.reply`, issues);
-    lintGrantClue(opt.grantClue, `${where}.${opt.id}`, issues);
-    lintGrantItem(opt.grantItem, `${where}.${opt.id}`, issues);
+    // Ordinary NPC replies must not use Beyonder jargon (player labels may — PCs are Beyonders).
+    if (npcKey && !isWhitelistedNpc(npcKey)) {
+      lintSupernatural(opt.reply, `${where}.${opt.id}.reply`, issues, { npcKey, gate });
+    }
+    lintGrantClue(opt.grantClue, `${where}.${opt.id}`, issues, gate);
+    lintGrantItem(opt.grantItem, `${where}.${opt.id}`, issues, gate);
   }
 }
 
@@ -101,13 +179,23 @@ function lintClearAirPlayerText(doc: ScenarioDocument, issues: Issue[]) {
     lintNodePlayerText(n, issues);
   }
 
+  for (const e of doc.edges ?? []) {
+    const gate = asGate(e as GateLike);
+    lintPlayerText(e.label, `edge ${e.id}.label`, issues);
+    lintSupernatural(e.label, `edge ${e.id}.label`, issues, { gate });
+  }
+
   for (const c of doc.characters ?? []) {
+    // PC briefings are private Beyonder texts.
     lintPlayerText(c.briefing, `character ${c.id}.briefing`, issues);
     lintPlayerText(c.blurb, `character ${c.id}.blurb`, issues);
+    lintSupernatural(c.briefing, `character ${c.id}.briefing`, issues, { privatePc: true });
+    lintSupernatural(c.blurb, `character ${c.id}.blurb`, issues, { privatePc: true });
     for (const mem of c.memories ?? []) {
       lintPlayerText(mem.title, `character ${c.id}.memory ${mem.id}.title`, issues);
       lintPlayerText(mem.body, `character ${c.id}.memory ${mem.id}.body`, issues);
       lintPlayerText(mem.source, `character ${c.id}.memory ${mem.id}.source`, issues);
+      lintSupernatural(mem.body, `character ${c.id}.memory ${mem.id}.body`, issues, { privatePc: true });
     }
     const secret = c.secretObjective;
     if (secret) {
@@ -118,79 +206,148 @@ function lintClearAirPlayerText(doc: ScenarioDocument, issues: Issue[]) {
       lintPlayerText(secret.successBody, `character ${c.id}.secret.successBody`, issues);
       lintPlayerText(secret.failTitle, `character ${c.id}.secret.failTitle`, issues);
       lintPlayerText(secret.failBody, `character ${c.id}.secret.failBody`, issues);
+      lintSupernatural(secret.body, `character ${c.id}.secret.body`, issues, { privatePc: true });
+      lintSupernatural(secret.progressHint, `character ${c.id}.secret.progressHint`, issues, {
+        privatePc: true,
+      });
     }
   }
 
   for (const t of doc.timeline ?? []) {
+    const gate = asGate(t as GateLike);
     lintPlayerText(t.title, `timeline ${t.id}.title`, issues);
     lintPlayerText(t.body, `timeline ${t.id}.body`, issues);
-    lintGrantClue(t.grantClue, `timeline ${t.id}`, issues);
-    lintGrantItem(t.grantItem, `timeline ${t.id}`, issues);
+    lintSupernatural(t.title, `timeline ${t.id}.title`, issues, { gate });
+    lintSupernatural(t.body, `timeline ${t.id}.body`, issues, { gate });
+    lintGrantClue(t.grantClue, `timeline ${t.id}`, issues, gate);
+    lintGrantItem(t.grantItem, `timeline ${t.id}`, issues, gate);
   }
   for (const e of doc.worldEvents ?? []) {
+    const gate = asGate(e as GateLike);
     lintPlayerText(e.title, `worldEvent ${e.id}.title`, issues);
     lintPlayerText(e.body, `worldEvent ${e.id}.body`, issues);
-    lintGrantClue(e.grantClue, `worldEvent ${e.id}`, issues);
-    lintGrantItem(e.grantItem, `worldEvent ${e.id}`, issues);
+    lintSupernatural(e.title, `worldEvent ${e.id}.title`, issues, { gate });
+    lintSupernatural(e.body, `worldEvent ${e.id}.body`, issues, { gate });
+    lintGrantClue(e.grantClue, `worldEvent ${e.id}`, issues, gate);
+    lintGrantItem(e.grantItem, `worldEvent ${e.id}`, issues, gate);
   }
 
   for (const d of doc.deductions ?? []) {
+    const gate = asGate(d as GateLike);
     lintPlayerText(d.title, `deduction ${d.id}.title`, issues);
     lintPlayerText(d.result, `deduction ${d.id}.result`, issues);
     lintPlayerText((d as { description?: string }).description, `deduction ${d.id}.description`, issues);
     lintPlayerText(d.refutationResult, `deduction ${d.id}.refutationResult`, issues);
     lintPlayerText(d.progressHint, `deduction ${d.id}.progressHint`, issues);
     lintPlayerText(d.playerConsequence, `deduction ${d.id}.playerConsequence`, issues);
+    for (const field of [
+      "title",
+      "result",
+      "description",
+      "refutationResult",
+      "progressHint",
+      "playerConsequence",
+    ] as const) {
+      const text = (d as Record<string, unknown>)[field];
+      if (typeof text === "string") {
+        lintSupernatural(text, `deduction ${d.id}.${field}`, issues, { gate });
+      }
+    }
   }
 
   for (const ending of doc.endings ?? []) {
+    const gate = asGate(ending as GateLike);
     lintPlayerText(ending.title, `ending ${ending.id}.title`, issues);
     lintPlayerText(ending.body, `ending ${ending.id}.body`, issues);
+    // Finale prose may name the sealed object once the city has lived it; HARD
+    // pathway jargon still fails unless gated.
+    lintSupernatural(ending.title, `ending ${ending.id}.title`, issues, { gate });
+    lintSupernatural(ending.body, `ending ${ending.id}.body`, issues, { gate });
     for (const pp of ending.perPlayer ?? []) {
+      const pg = asGate(pp as GateLike) ?? gate;
       lintPlayerText(pp.title, `ending ${ending.id}.perPlayer ${pp.id}.title`, issues);
       lintPlayerText(pp.body, `ending ${ending.id}.perPlayer ${pp.id}.body`, issues);
+      lintSupernatural(pp.title, `ending ${ending.id}.perPlayer ${pp.id}.title`, issues, {
+        gate: pg,
+        privatePc: Boolean(pp.requiresCharacterId),
+      });
+      lintSupernatural(pp.body, `ending ${ending.id}.perPlayer ${pp.id}.body`, issues, {
+        gate: pg,
+        privatePc: Boolean(pp.requiresCharacterId),
+      });
     }
   }
 }
 
 function lintNodePlayerText(n: ScenarioNode, issues: Issue[]) {
   const d = n.data;
+  const nodeGate = asGate(d as GateLike);
   if (n.kind === "location") {
     lintPlayerText(d.title, `${n.id}.title`, issues);
     lintPlayerText(d.description, `${n.id}.description`, issues);
+    lintSupernatural(d.title, `${n.id}.title`, issues, { gate: nodeGate });
+    lintSupernatural(d.description, `${n.id}.description`, issues, { gate: nodeGate });
     for (const pin of d.sceneObjects ?? []) {
+      const pg = asGate(pin as GateLike) ?? nodeGate;
       lintPlayerText(pin.label, `${n.id} pin ${pin.id}.label`, issues);
       lintPlayerText(pin.text, `${n.id} pin ${pin.id}.text`, issues);
+      lintSupernatural(pin.label, `${n.id} pin ${pin.id}.label`, issues, { gate: pg });
+      lintSupernatural(pin.text, `${n.id} pin ${pin.id}.text`, issues, { gate: pg });
     }
   }
   if (n.kind === "npc") {
+    const npcKey = d.npcKey || n.id;
     lintPlayerText(d.title, `${n.id}.title`, issues);
     lintPlayerText(d.npcIntro, `${n.id}.npcIntro`, issues);
-    lintTalkOptions(d.talkOptions, `${n.id}.talkOptions`, issues);
+    if (!isWhitelistedNpc(npcKey)) {
+      lintSupernatural(d.npcIntro, `${n.id}.npcIntro`, issues, { npcKey, gate: nodeGate });
+    }
+    lintTalkOptions(d.talkOptions, `${n.id}.talkOptions`, issues, npcKey);
     for (const [att, view] of Object.entries(d.attitudes ?? {})) {
       lintPlayerText(view.intro, `${n.id}.attitudes.${att}.intro`, issues);
-      lintTalkOptions(view.talkOptions, `${n.id}.attitudes.${att}.talkOptions`, issues);
+      if (!isWhitelistedNpc(npcKey)) {
+        lintSupernatural(view.intro, `${n.id}.attitudes.${att}.intro`, issues, { npcKey });
+      }
+      lintTalkOptions(view.talkOptions, `${n.id}.attitudes.${att}.talkOptions`, issues, npcKey);
     }
   }
   if (n.kind === "inspect" || n.kind === "item") {
     lintPlayerText(d.title, `${n.id}.title`, issues);
     lintPlayerText(d.inspectLabel, `${n.id}.inspectLabel`, issues);
     lintPlayerText(d.inspectResult, `${n.id}.inspectResult`, issues);
+    lintSupernatural(d.title, `${n.id}.title`, issues, { gate: nodeGate, itemId: d.grantItem?.id });
+    lintSupernatural(d.inspectLabel, `${n.id}.inspectLabel`, issues, { gate: nodeGate });
+    lintSupernatural(d.inspectResult, `${n.id}.inspectResult`, issues, {
+      gate: nodeGate,
+      clueId: d.grantClue?.id,
+      itemId: d.grantItem?.id,
+    });
     for (const [i, v] of (d.inspectResultVariants ?? []).entries()) {
+      const vg = asGate(v) ?? nodeGate;
       lintPlayerText(v.result, `${n.id}.inspectResultVariants[${i}].result`, issues);
+      lintSupernatural(v.result, `${n.id}.inspectResultVariants[${i}].result`, issues, {
+        gate: vg,
+        clueId: d.grantClue?.id,
+      });
     }
   }
   if (n.kind === "presence" || n.kind === "event") {
     lintPlayerText(d.title, `${n.id}.title`, issues);
     lintPlayerText(d.body, `${n.id}.body`, issues);
     lintPlayerText(d.description, `${n.id}.description`, issues);
+    lintSupernatural(d.title, `${n.id}.title`, issues, { gate: nodeGate });
+    lintSupernatural(d.body, `${n.id}.body`, issues, { gate: nodeGate });
+    lintSupernatural(d.description, `${n.id}.description`, issues, { gate: nodeGate });
     for (const choice of d.encounterChoices ?? []) {
+      const cg = asGate(choice as GateLike) ?? nodeGate;
       lintPlayerText(choice.label, `${n.id}.encounter.${choice.id}.label`, issues);
       lintPlayerText(choice.reply, `${n.id}.encounter.${choice.id}.reply`, issues);
+      lintSupernatural(choice.label, `${n.id}.encounter.${choice.id}.label`, issues, { gate: cg });
+      lintSupernatural(choice.reply, `${n.id}.encounter.${choice.id}.reply`, issues, { gate: cg });
     }
   }
-  lintGrantClue(d.grantClue, n.id, issues);
-  lintGrantItem(d.grantItem, n.id, issues);
+  lintGrantClue(d.grantClue, n.id, issues, nodeGate);
+  lintGrantItem(d.grantItem, n.id, issues, nodeGate);
 }
 
 function validateDoc(doc: ScenarioDocument, root = process.cwd()): Issue[] {

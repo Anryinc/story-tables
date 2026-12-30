@@ -338,6 +338,8 @@ export type TurnSnapshot = {
   code: string;
   projectId: string;
   projectTitle: string;
+  /** Shared atmospheric prologue (host sees at start; also in memory). */
+  prologue?: string | null;
   isHost: boolean;
   status: "lobby" | "playing" | "ended";
   phase: "lobby" | "planning" | "ended";
